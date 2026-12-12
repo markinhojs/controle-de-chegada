@@ -61,7 +61,9 @@
   .stat span{color:var(--muted);font-size:.88rem;font-weight:600}
   /* ---------- tabs ---------- */
   .tabs{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg);padding:10px 0}
-  @media(min-width:760px){.tabs{grid-template-columns:repeat(4,1fr)}}
+  @media(min-width:760px){.tabs{grid-template-columns:repeat(5,1fr)}}
+  .tabs button:last-child{grid-column:span 2}
+  @media(min-width:760px){.tabs button:last-child{grid-column:auto}}
   .tabs button{min-height:46px;padding:10px 12px;border-radius:999px;border:1px solid var(--line);
     background:var(--surface);font-weight:700;color:var(--muted)}
   .tabs button[aria-selected="true"]{background:var(--navy);border-color:var(--gold);color:var(--gold-bright)}
@@ -109,6 +111,18 @@
   .btn.small{min-height:42px;padding:8px 14px;font-size:.95rem}
   .btn:disabled{opacity:.45;cursor:not-allowed}
   .linkish{background:none;border:0;color:var(--gold);font-weight:700;padding:6px 4px;min-height:36px;text-decoration:underline}
+  /* ---------- confirmação de comparecimento ---------- */
+  .queue-box{border:2px solid var(--gold);background:var(--brand-soft);border-radius:14px;
+    padding:14px 16px;margin:12px 0 4px;line-height:1.5}
+  .reply-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .reply-btn{min-height:38px;padding:7px 13px;border-radius:999px;border:1px solid var(--line);
+    background:var(--surface);font-weight:700;color:var(--muted);font-size:.9rem}
+  .reply-btn[aria-pressed="true"][data-reply="vem"]{background:var(--green-soft);color:var(--green);border-color:var(--green)}
+  .reply-btn[aria-pressed="true"][data-reply="nao-vem"]{background:var(--red-soft);color:var(--red);border-color:var(--red)}
+  .reply-btn[aria-pressed="true"][data-reply=""]{background:var(--navy);color:var(--gold-bright);border-color:var(--gold)}
+  .confirm-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .msg-settings{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
+  .msg-settings summary{font-weight:800;cursor:pointer;padding:10px 0;min-height:44px}
   /* ---------- formulários ---------- */
   .grid{display:grid;gap:12px}
   @media(min-width:700px){.grid.two{grid-template-columns:1fr 1fr}.grid.three{grid-template-columns:repeat(3,1fr)}}
@@ -194,7 +208,7 @@
         <p class="brand-name">SECOSE</p>
         <p class="brand-full">Serviço Especializado em Ecocardiografia de Sergipe</p>
         <h1>Controle de Chegada</h1>
-        <p class="sub">Chame a pessoa pelo nome; quando ela entrar na sala, confirme que está em atendimento. Ao terminar, encerre o atendimento — no fim do expediente o relatório mostra quem foi atendido e quem precisa remarcar.</p>
+        <p class="sub">Um dia antes, peça a confirmação de comparecimento pelo WhatsApp. No dia, chame a pessoa pelo nome; quando ela entrar na sala, confirme que está em atendimento. Ao terminar, encerre o atendimento — no fim do expediente o relatório mostra quem foi atendido e quem precisa remarcar.</p>
         <span class="saved-pill" id="savedPill"><span class="dot" aria-hidden="true"></span><span id="savedText">Salvamento automático neste aparelho: pode fechar e voltar que a lista continua aqui.</span></span>
       </div>
     </div>
@@ -224,6 +238,7 @@
 
   <nav class="tabs" role="tablist" aria-label="Áreas do aplicativo">
     <button role="tab" aria-selected="true" data-tab="chegada">Atendimento do dia</button>
+    <button role="tab" aria-selected="false" data-tab="confirmacao">Confirmação prévia</button>
     <button role="tab" aria-selected="false" data-tab="relatorio">Relatório do dia</button>
     <button role="tab" aria-selected="false" data-tab="lista">Alimentar a lista</button>
     <button role="tab" aria-selected="false" data-tab="escala">Escala de médicos</button>
@@ -242,6 +257,42 @@
       <button data-filter="faltaram" aria-pressed="false">Faltaram</button>
     </div>
     <div id="patientList" style="margin-top:14px"></div>
+  </section>
+
+  <!-- ============ CONFIRMAÇÃO DE COMPARECIMENTO ============ -->
+  <section class="panel" id="panel-confirmacao">
+    <div class="card">
+      <h2>Confirmação de comparecimento — um dia antes</h2>
+      <p class="hint" id="confirmHead"></p>
+      <p class="hint">Como funciona: depois de alimentar a lista com a agenda do dia de atendimento, volte aqui um dia antes e peça para cada pessoa confirmar se vem. O WhatsApp <b>não deixa disparar para todos de uma vez</b> — cada conversa abre com a mensagem já preenchida e você aperta <b>enviar</b>. O botão abaixo organiza a fila <b>um por um</b>: você envia, volta para cá e o próximo já está pronto. Conforme responderem, marque quem confirmou que vem e quem não vem.</p>
+      <div class="totals" id="confirmTotals"></div>
+      <div id="confirmQueueBox"></div>
+      <div class="row-actions" id="confirmStartBox"></div>
+      <details class="msg-settings">
+        <summary>Editar a mensagem, o DDD e o local</summary>
+        <div class="grid two">
+          <div class="field">
+            <label for="confirmDdd">DDD para telefones sem DDD</label>
+            <input id="confirmDdd" inputmode="numeric" maxlength="2" value="79">
+          </div>
+          <div class="field">
+            <label for="confirmPlace">Local / procedimento (opcional)</label>
+            <input id="confirmPlace" placeholder="Ex.: Ecocardiografia — SECOSE">
+          </div>
+        </div>
+        <div class="field" style="margin-top:12px">
+          <label for="confirmTemplate">Mensagem de confirmação de comparecimento</label>
+          <textarea id="confirmTemplate">Olá, {nome}! Aqui é da equipe da SECOSE — Serviço Especializado em Ecocardiografia de Sergipe. Você tem atendimento agendado para {quando}{hora}{medico}{local}. Você confirma que vai comparecer? Responda SIM para confirmar ou NÃO se não puder vir, por favor. Obrigado(a)!</textarea>
+        </div>
+        <p class="hint" style="margin-top:8px">Você pode usar <code>{nome}</code>, <code>{quando}</code> (amanhã, com o dia e a data), <code>{data}</code>, <code>{hora}</code>, <code>{medico}</code> e <code>{local}</code> — o aplicativo troca pelos dados de cada pessoa e do dia de atendimento escolhido no topo.</p>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>Quem vai receber a confirmação</h2>
+      <p class="hint">Também dá para enviar um por um, fora da fila, no botão de cada pessoa. A resposta marcada aqui aparece depois na lista do atendimento.</p>
+      <ul class="report-list" id="confirmList"></ul>
+    </div>
   </section>
 
   <!-- ============ RELATÓRIO ============ -->
@@ -296,7 +347,7 @@
   <section class="panel" id="panel-lista">
     <div class="card">
       <h2>Abrir o arquivo da agenda do dia</h2>
-      <p class="hint">Abra o <b>PDF da agenda</b> tirado do sistema do SUS (Consulta de Agenda) — o aplicativo lê a tabela e reconhece nome, cartão SUS, telefone, hora agendada e origem de cada pessoa. Antes de adicionar, ele mostra <b>quantas pessoas encontrou</b> para você conferir. Também aceita arquivo CSV/TXT com uma pessoa por linha.</p>
+      <p class="hint">Abra o <b>PDF da agenda</b> tirado do sistema do SUS (Consulta de Agenda) — o aplicativo lê a tabela e reconhece nome, cartão SUS, telefone, hora agendada e origem de cada pessoa. Antes de adicionar, ele mostra <b>quantas pessoas encontrou</b> para você conferir. Também aceita arquivo CSV/TXT com uma pessoa por linha. Se a data da agenda ainda vai chegar, ao adicionar o aplicativo já abre a aba <b>Confirmação prévia</b>, para pedir a confirmação de comparecimento um dia antes.</p>
       <div class="row-actions">
         <label class="btn gold" for="fileInput" style="cursor:pointer">Abrir arquivo da agenda (PDF, CSV ou TXT)</label>
         <input type="file" id="fileInput" accept=".pdf,.csv,.txt,.tsv,application/pdf,text/csv,text/plain" hidden>
@@ -401,6 +452,7 @@
   var finalizePromptShown = false;
   var shownSus = {}; /* id -> true quando o cartão está visível */
   var pendingImport = null; /* {people, meta, source, skipped, duplicates} */
+  var confirmQueue = null; /* fila de envio da confirmação: {ids, total, done, skipped, finished} */
 
   var $ = function(id){ return document.getElementById(id); };
   var dateInput = $("dateInput");
@@ -424,7 +476,8 @@
         settings: {
           ddd: $("dddInput").value,
           place: $("placeInput").value,
-          msg: $("msgTemplate").value
+          msg: $("msgTemplate").value,
+          confirmMsg: $("confirmTemplate").value
         }
       }));
       $("savedPill").classList.remove("warn");
@@ -451,14 +504,17 @@
       if (typeof data.settings.ddd === "string") $("dddInput").value = data.settings.ddd;
       if (typeof data.settings.place === "string") $("placeInput").value = data.settings.place;
       if (typeof data.settings.msg === "string" && data.settings.msg) $("msgTemplate").value = data.settings.msg;
+      if (typeof data.settings.confirmMsg === "string" && data.settings.confirmMsg) $("confirmTemplate").value = data.settings.confirmMsg;
     }
+    $("confirmDdd").value = $("dddInput").value;
+    $("confirmPlace").value = $("placeInput").value;
     if (["todos","aguardando","atendimento","atendidos","faltaram"].indexOf(data.filter) !== -1){
       filter = data.filter;
       Array.prototype.forEach.call($("filters").children, function(b){
         b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false");
       });
     }
-    if (["chegada","relatorio","lista","escala"].indexOf(data.tab) !== -1) activeTab = data.tab;
+    if (["chegada","confirmacao","relatorio","lista","escala"].indexOf(data.tab) !== -1) activeTab = data.tab;
     if (Array.isArray(data.patients)){
       var valid = { aguardando:1, atendimento:1, atendido:1, faltou:1 };
       patients = data.patients.filter(function(p){ return p && p.name; }).map(function(p, i){
@@ -468,7 +524,9 @@
           origin: String(p.origin || ""), scheduled: String(p.scheduled || ""),
           status: valid[p.status] ? p.status : "aguardando",
           startedAt: String(p.startedAt || ""), finishedAt: String(p.finishedAt || ""),
-          order: (+p.order > 0 ? +p.order : 0), whatsAt: String(p.whatsAt || "")
+          order: (+p.order > 0 ? +p.order : 0), whatsAt: String(p.whatsAt || ""),
+          confirmMsgAt: String(p.confirmMsgAt || ""),
+          confirmReply: (p.confirmReply === "vem" || p.confirmReply === "nao-vem") ? p.confirmReply : ""
         };
       });
     }
@@ -633,9 +691,178 @@
     if (!phoneValid(p.phone)){
       return '<button type="button" class="btn whats" disabled title="Telefone inválido ou não informado">WhatsApp indisponível</button>';
     }
-    return '<a class="btn whats" target="_blank" rel="noopener" data-whats="' + p.id + '" href="' + esc(whatsLink(p)) + '">' +
+    return '<a class="btn whats" target="_blank" rel="noopener" data-whats="' + p.id + '" data-whats-kind="remarcar" href="' + esc(whatsLink(p)) + '">' +
       (p.whatsAt ? "Abrir WhatsApp de novo" : "Remarcar no WhatsApp") + "</a>";
   }
+
+
+  /* ---------------- confirmação de comparecimento ----------------
+     Um dia antes, ela pede pelo WhatsApp para cada pessoa confirmar se
+     vem. O WhatsApp não permite disparar para todos de uma vez: cada
+     conversa abre com a mensagem pronta e ela aperta enviar. O botão
+     "enviar para todos" organiza a fila um por um, sempre com o próximo
+     pronto, e registra quem já recebeu e o que respondeu. */
+  function dayDiff(a, b){
+    return Math.round((Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) -
+      Date.UTC(b.getFullYear(), b.getMonth(), b.getDate())) / 86400000);
+  }
+  function quandoText(){
+    var d = selectedDate(), diff = dayDiff(d, new Date());
+    var base = WEEKDAYS_SHORT[d.getDay()] + ", " + fmtDate(d);
+    if (diff === 0) return "hoje (" + base + ")";
+    if (diff === 1) return "amanhã (" + base + ")";
+    if (diff === -1) return "ontem (" + base + ")";
+    return base;
+  }
+  function buildConfirmMessage(p){
+    var s = doctorOf(selectedDate());
+    var time = p.scheduled || (s ? s.time : "");
+    var place = $("placeInput").value.trim();
+    return $("confirmTemplate").value
+      .replace(/\{nome\}/g, firstName(p.name))
+      .replace(/\{quando\}/g, quandoText())
+      .replace(/\{data\}/g, fmtDate(selectedDate()))
+      .replace(/\{hora\}/g, time ? " às " + time : "")
+      .replace(/\{medico\}/g, s ? " com " + s.doctor.trim() : "")
+      .replace(/\{local\}/g, place ? " (" + place + ")" : "");
+  }
+  function confirmWhatsLink(p){
+    return "https://wa.me/" + whatsNumber(p.phone) + "?text=" + encodeURIComponent(buildConfirmMessage(p));
+  }
+  function confirmWhatsButton(p, extraAttrs, label){
+    if (!phoneValid(p.phone)){
+      return '<button type="button" class="btn whats" disabled title="Telefone inválido ou não informado">WhatsApp indisponível</button>';
+    }
+    return '<a class="btn whats" target="_blank" rel="noopener" data-whats="' + p.id +
+      '" data-whats-kind="confirmar"' + (extraAttrs || "") + ' href="' + esc(confirmWhatsLink(p)) + '">' +
+      esc(label || (p.confirmMsgAt ? "Reenviar confirmação" : "Enviar confirmação")) + "</a>";
+  }
+  function confirmSendList(mode){
+    return patients.filter(function(p){
+      return p.status === "aguardando" && phoneValid(p.phone) && (mode === "all" || !p.confirmMsgAt);
+    }).sort(function(a,b){ return a.id - b.id; });
+  }
+  function replyLabel(p){
+    if (p.confirmReply === "vem") return "confirmou que vem";
+    if (p.confirmReply === "nao-vem") return "avisou que não vem";
+    return p.confirmMsgAt ? "sem resposta ainda" : "confirmação ainda não enviada";
+  }
+  function renderConfirm(){
+    var d = selectedDate(), s = doctorOf(d), diff = dayDiff(d, new Date());
+    var head = "Atendimento de " + quandoText() +
+      (s ? " — " + s.doctor.trim() + (s.time ? " às " + s.time : "")
+         : " — sem atendimento na escala neste dia") + ". ";
+    if (diff === 1) head += "É amanhã: o momento certo de pedir a confirmação de comparecimento.";
+    else if (diff > 1) head += "Faltam " + diff + " dias — você já pode pedir a confirmação, ou voltar um dia antes.";
+    else if (diff === 0) head += "O atendimento é hoje — ainda dá para enviar agora para quem falta confirmar.";
+    else head += "Essa data já passou. Confira o dia do atendimento no topo da página antes de enviar.";
+    $("confirmHead").textContent = head;
+
+    var enviadas = patients.filter(function(p){ return p.confirmMsgAt; }).length;
+    var vem = patients.filter(function(p){ return p.confirmReply === "vem"; }).length;
+    var naoVem = patients.filter(function(p){ return p.confirmReply === "nao-vem"; }).length;
+    var pendentes = confirmSendList("pending").length;
+    var semTel = patients.filter(function(p){
+      return p.status === "aguardando" && !phoneValid(p.phone);
+    }).length;
+    $("confirmTotals").innerHTML = patients.length ?
+      "<span>Na lista: " + patients.length + "</span><span>Confirmação enviada: " + enviadas + "</span>" +
+      "<span>Falta enviar: " + pendentes + "</span><span>Confirmaram que vêm: " + vem + "</span>" +
+      "<span>Não vêm: " + naoVem + "</span>" +
+      (semTel ? "<span>Sem telefone válido: " + semTel + "</span>" : "") : "";
+
+    /* fila de envio um por um */
+    var qBox = $("confirmQueueBox"), startBox = $("confirmStartBox");
+    if (confirmQueue && confirmQueue.finished){
+      qBox.innerHTML = '<div class="queue-box"><strong>Pronto — fila concluída.</strong> Você abriu a conversa de ' +
+        confirmQueue.done + " pessoa(s)" +
+        (confirmQueue.skipped ? " e pulou " + confirmQueue.skipped : "") +
+        ". Confira se apertou <b>enviar</b> em cada conversa do WhatsApp. Conforme responderem, " +
+        "marque aqui embaixo quem confirmou que vem e quem não vem." +
+        '<div class="row-actions"><button type="button" class="btn" data-queue-act="close">Fechar este aviso</button></div></div>';
+      startBox.innerHTML = "";
+    } else if (confirmQueue){
+      var next = findPatient(confirmQueue.ids[0]);
+      qBox.innerHTML = next ?
+        '<div class="queue-box"><strong>Enviando um por um:</strong> ' + confirmQueue.done +
+        " de " + confirmQueue.total + " conversa(s) já aberta(s) · faltam " + confirmQueue.ids.length + "." +
+        "<br>Próxima pessoa: <strong>" + esc(next.name) + "</strong>" +
+        '<div class="row-actions">' +
+        confirmWhatsButton(next, "", "Abrir WhatsApp de " + firstName(next.name) + " (próximo)") +
+        '<button type="button" class="btn" data-queue-act="skip">Pular esta pessoa</button>' +
+        '<button type="button" class="btn" data-queue-act="stop">Parar por aqui</button></div>' +
+        '<p class="hint" style="margin:10px 0 0">Aperte <b>enviar</b> na conversa do WhatsApp e volte para cá: o próximo já fica pronto neste botão.</p></div>'
+        : "";
+      startBox.innerHTML = "";
+    } else {
+      qBox.innerHTML = "";
+      var pending = confirmSendList("pending");
+      var all = confirmSendList("all");
+      if (pending.length){
+        startBox.innerHTML = confirmWhatsButton(pending[0], ' data-confirm-mode="pending"',
+          "Enviar para todos, um por um — começar (" + pending.length +
+          " pendente" + (pending.length > 1 ? "s" : "") + ")");
+      } else if (all.length && enviadas){
+        startBox.innerHTML =
+          '<p class="hint" style="margin:0">A confirmação já foi enviada para todo mundo da lista com telefone válido.</p>' +
+          confirmWhatsButton(all[0], ' data-confirm-mode="all"', "Reenviar para todos, um por um");
+      } else {
+        startBox.innerHTML = "";
+      }
+    }
+
+    var list = patients.slice().sort(function(a,b){ return a.id - b.id; });
+    $("confirmList").innerHTML = list.length ? list.map(function(p){
+      var meta = [p.scheduled ? "agendado " + p.scheduled : "", p.origin, p.phone,
+        p.confirmMsgAt ? "confirmação enviada às " + p.confirmMsgAt : "confirmação ainda não enviada",
+        replyLabel(p)].filter(Boolean).map(esc).join(" · ");
+      return "<li><div class=\"who\"><b>" + esc(p.name) + "</b><span>" + meta + "</span>" +
+        '<div class="reply-row" role="group" aria-label="Resposta de ' + esc(firstName(p.name)) + '">' +
+        '<button type="button" class="reply-btn" data-reply="vem" data-id="' + p.id + '" aria-pressed="' + (p.confirmReply === "vem") + '">Confirmou que vem</button>' +
+        '<button type="button" class="reply-btn" data-reply="nao-vem" data-id="' + p.id + '" aria-pressed="' + (p.confirmReply === "nao-vem") + '">Não vem</button>' +
+        '<button type="button" class="reply-btn" data-reply="" data-id="' + p.id + '" aria-pressed="' + (!p.confirmReply) + '">Sem resposta</button>' +
+        "</div></div>" +
+        '<div class="confirm-actions">' + confirmWhatsButton(p) +
+        '<button type="button" class="btn small" data-copy-confirm="' + p.id + '">Copiar mensagem</button></div></li>';
+    }).join("") :
+      '<li><span style="color:var(--muted)">A lista ainda está vazia. Primeiro alimente a lista com a agenda ' +
+      "do dia de atendimento; depois volte aqui, um dia antes, para pedir a confirmação de comparecimento.</span></li>" +
+      '<li><button type="button" class="btn primary" data-goto="lista">Alimentar a lista</button></li>';
+  }
+  $("panel-confirmacao").addEventListener("click", function(ev){
+    var reply = ev.target.closest("[data-reply]");
+    if (reply){
+      var p = findPatient(+reply.getAttribute("data-id"));
+      if (p){ p.confirmReply = reply.getAttribute("data-reply"); renderAll(); }
+      return;
+    }
+    var copy = ev.target.closest("[data-copy-confirm]");
+    if (copy){
+      var pc = findPatient(+copy.getAttribute("data-copy-confirm"));
+      if (pc){
+        var text = buildConfirmMessage(pc);
+        var done = function(){ toast("Mensagem de confirmação de " + firstName(pc.name) + " copiada."); };
+        if (navigator.clipboard && navigator.clipboard.writeText){
+          navigator.clipboard.writeText(text).then(done, function(){ fallbackCopy(text); done(); });
+        } else { fallbackCopy(text); done(); }
+      }
+      return;
+    }
+    var q = ev.target.closest("[data-queue-act]");
+    if (q && confirmQueue){
+      var act = q.getAttribute("data-queue-act");
+      if (act === "skip"){
+        confirmQueue.ids.shift(); confirmQueue.skipped++;
+        if (!confirmQueue.ids.length) confirmQueue.finished = true;
+      } else {
+        confirmQueue = null;
+      }
+      renderAll();
+      return;
+    }
+    var go = ev.target.closest("[data-goto]");
+    if (go) switchTab(go.getAttribute("data-goto"));
+  });
 
   function matchesFilter(p){
     if (filter === "todos") return true;
@@ -688,6 +915,9 @@
     if (p.finishedAt) meta.push("encerrado às " + esc(p.finishedAt));
     if (p.phone) meta.push('<span class="mono">' + esc(p.phone) + "</span>");
     if (p.whatsAt) meta.push("recado de remarcação aberto às " + esc(p.whatsAt));
+    if (p.confirmReply === "vem") meta.push("confirmou que vem");
+    else if (p.confirmReply === "nao-vem") meta.push("avisou que não vem");
+    else if (p.confirmMsgAt) meta.push("confirmação pedida às " + esc(p.confirmMsgAt) + ", sem resposta ainda");
 
     var actions = "";
     if (p.status === "aguardando"){
@@ -779,6 +1009,12 @@
     if (place) lines.push("Local/procedimento: " + place);
     lines.push("Lista: " + c.total + " · Atendidos: " + c.atendidos + " · Faltaram: " + c.faltaram +
       " · Aguardando: " + c.aguardando + " · Em atendimento: " + c.atendimento);
+    var confEnviadas = patients.filter(function(p){ return p.confirmMsgAt; }).length;
+    if (confEnviadas){
+      lines.push("Confirmação prévia: " + confEnviadas + " mensagem(ns) enviada(s) · " +
+        patients.filter(function(p){ return p.confirmReply === "vem"; }).length + " confirmaram que vêm · " +
+        patients.filter(function(p){ return p.confirmReply === "nao-vem"; }).length + " avisaram que não vêm");
+    }
     lines.push("");
     lines.push("ATENDIDOS (ordem de atendimento):");
     var attended = attendedPatients();
@@ -799,7 +1035,7 @@
     return lines.join("\n");
   }
 
-  function renderAll(){ renderDoctor(); renderStats(); renderList(); renderReport(); saveState(); }
+  function renderAll(){ renderDoctor(); renderStats(); renderList(); renderConfirm(); renderReport(); saveState(); }
 
   /* ---------------- ações na lista ---------------- */
   function findPatient(id){
@@ -1082,21 +1318,27 @@
       patients.push({
         id: nextId++, name:cleanText(p.name), sus:digits(p.sus), phone:p.phone || "",
         origin:p.origin || "", scheduled:p.scheduled || "",
-        status:"aguardando", startedAt:"", finishedAt:"", order:0, whatsAt:""
+        status:"aguardando", startedAt:"", finishedAt:"", order:0, whatsAt:"", confirmMsgAt:"", confirmReply:""
       });
     });
     if (imp.meta.date) dateInput.value = imp.meta.date;
     if ((imp.meta.procedure || imp.meta.place) && !$("placeInput").value.trim()){
       $("placeInput").value = [imp.meta.procedure, imp.meta.place].filter(Boolean).join(" — ");
+      $("confirmPlace").value = $("placeInput").value;
     }
     pendingImport = null;
     renderPreview();
     $("pasteBox").value = "";
     showFeedback(imp.feedbackId, imp.people.length + " pessoa(s) adicionada(s). Lista do dia com " +
       patients.length + " pessoa(s), aguardando serem chamadas pelo nome.");
-    toast("Lista do dia pronta: " + patients.length + " pessoa(s).");
     renderAll();
-    switchTab("chegada");
+    if (dayDiff(selectedDate(), new Date()) > 0){
+      toast("Lista pronta: " + patients.length + " pessoa(s). Agora peça a confirmação de comparecimento.");
+      switchTab("confirmacao");
+    } else {
+      toast("Lista do dia pronta: " + patients.length + " pessoa(s).");
+      switchTab("chegada");
+    }
     document.querySelector(".tabs").scrollIntoView({ block:"start" });
   });
   $("cancelImport").addEventListener("click", function(){
@@ -1188,7 +1430,7 @@
     patients.push({
       id: nextId++, name:name, sus:sus, phone:$("fPhone").value.trim(),
       origin:$("fOrigin").value.trim(), scheduled:$("fTime").value,
-      status:"aguardando", startedAt:"", finishedAt:"", order:0, whatsAt:""
+      status:"aguardando", startedAt:"", finishedAt:"", order:0, whatsAt:"", confirmMsgAt:"", confirmReply:""
     });
     ev.target.reset();
     $("fName").focus();
@@ -1214,10 +1456,11 @@
   }
   function downloadCsv(){
     var d = selectedDate(), s = doctorOf(d);
-    var head = ["Data","Dia da semana","Medico","Ordem de atendimento","Nome","Cartao SUS","Telefone","Origem","Hora agendada","Situacao","Hora inicio atendimento","Hora encerramento","Recado WhatsApp aberto"];
+    var head = ["Data","Dia da semana","Medico","Ordem de atendimento","Nome","Cartao SUS","Telefone","Origem","Hora agendada","Situacao","Hora inicio atendimento","Hora encerramento","Recado WhatsApp aberto","Confirmacao de comparecimento enviada","Resposta da confirmacao"];
     var rows = sortedPatients().map(function(p){
       return [fmtDate(d), WEEKDAYS[d.getDay()], s ? s.doctor.trim() : "", p.order || "",
-        p.name, digits(p.sus), p.phone, p.origin, p.scheduled, STATUS[p.status].label, p.startedAt, p.finishedAt, p.whatsAt || ""];
+        p.name, digits(p.sus), p.phone, p.origin, p.scheduled, STATUS[p.status].label, p.startedAt, p.finishedAt, p.whatsAt || "", p.confirmMsgAt || "",
+        p.confirmReply === "vem" ? "Confirmou que vem" : (p.confirmReply === "nao-vem" ? "Nao vem" : "")];
     });
     var csv = [head].concat(rows).map(function(r){
       return r.map(function(v){ return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(";");
@@ -1231,9 +1474,20 @@
     showFeedback("reportFeedback", "Planilha baixada com a lista do dia e a situação de cada pessoa.");
   }
   $("downloadCsv").addEventListener("click", downloadCsv);
-  ["dddInput","placeInput","msgTemplate"].forEach(function(id){
-    $(id).addEventListener("input", function(){ renderReport(); saveState(); });
+  $("dddInput").addEventListener("input", function(){
+    $("confirmDdd").value = this.value; renderReport(); renderConfirm(); saveState();
   });
+  $("confirmDdd").addEventListener("input", function(){
+    $("dddInput").value = this.value; renderReport(); renderConfirm(); saveState();
+  });
+  $("placeInput").addEventListener("input", function(){
+    $("confirmPlace").value = this.value; renderReport(); renderConfirm(); saveState();
+  });
+  $("confirmPlace").addEventListener("input", function(){
+    $("placeInput").value = this.value; renderReport(); renderConfirm(); saveState();
+  });
+  $("msgTemplate").addEventListener("input", function(){ renderReport(); saveState(); });
+  $("confirmTemplate").addEventListener("input", function(){ renderConfirm(); saveState(); });
 
   /* ---------------- escala ---------------- */
   function renderScale(){
@@ -1305,7 +1559,7 @@
   function doFinalize(downloadFirst){
     if (downloadFirst) downloadCsv();
     var next = nextSessionDate();
-    patients = []; attendanceSeq = 0; shownSus = {};
+    patients = []; attendanceSeq = 0; shownSus = {}; confirmQueue = null;
     pendingImport = null; renderPreview();
     restoreInfo = null; finalizePromptShown = false;
     $("resumeBanner").hidden = true;
@@ -1339,6 +1593,28 @@
     if (!a) return;
     var p = findPatient(+a.getAttribute("data-whats"));
     if (!p) return;
+    if (a.getAttribute("data-whats-kind") === "confirmar"){
+      var mode = a.getAttribute("data-confirm-mode");
+      /* monta a fila ANTES de marcar o envio, senão a primeira pessoa
+         sai da lista de pendentes e a segunda é pulada */
+      var ids = mode ? confirmSendList(mode).map(function(x){ return x.id; }) : null;
+      p.confirmMsgAt = nowTime();
+      if (mode){
+        /* a primeira conversa é a que acabou de abrir; o resto fica na fila */
+        confirmQueue = { ids: ids.filter(function(id){ return id !== p.id; }),
+          total: ids.length, done: 1, skipped: 0, finished: ids.length <= 1 };
+      } else if (confirmQueue){
+        var idx = confirmQueue.ids.indexOf(p.id);
+        if (idx !== -1){
+          confirmQueue.ids.splice(idx, 1);
+          confirmQueue.done++;
+          if (!confirmQueue.ids.length) confirmQueue.finished = true;
+        }
+      }
+      saveState();
+      setTimeout(renderAll, 350);
+      return;
+    }
     p.whatsAt = nowTime();
     saveState();
     setTimeout(function(){
@@ -1398,6 +1674,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("section.panel"), function(sec){
       sec.classList.toggle("active", sec.id === "panel-" + name);
     });
+    if (name === "confirmacao") renderConfirm();
     if (name === "relatorio") renderReport();
     if (name === "escala") renderScale();
     saveState();
