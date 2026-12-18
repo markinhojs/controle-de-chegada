@@ -168,6 +168,13 @@
   .preview-list .who b{overflow-wrap:anywhere}
   .preview-list .who span{display:block;color:var(--muted);font-size:.9rem}
   .preview-list .when{font-weight:800;color:var(--gold);white-space:nowrap}
+  .preview-check{margin-top:16px;border:1.5px solid var(--amber);background:var(--amber-soft);
+    border-radius:14px;padding:14px 16px}
+  .preview-check[hidden]{display:none}
+  .preview-check h3{margin:0 0 4px;font-size:1.05rem;color:var(--amber)}
+  .preview-check p{margin:0 0 8px;line-height:1.45}
+  .preview-check ul{margin:0;padding-left:20px;max-height:260px;overflow:auto;line-height:1.5}
+  .preview-check li{overflow-wrap:anywhere;margin:4px 0}
   /* ---------- relatório ---------- */
   .report-list{list-style:none;margin:8px 0 0;padding:0}
   .report-list li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;
@@ -367,7 +374,7 @@
   <section class="panel" id="panel-lista">
     <div class="card">
       <h2>Como você quer alimentar a lista?</h2>
-      <p class="hint">Escolha o jeito mais fácil para o arquivo que você tem em mãos. Nas opções de arquivo e de lista colada, o aplicativo mostra <b>quantas pessoas encontrou</b> para você conferir antes de adicionar — nada entra na lista sem a sua confirmação. Se a data da agenda ainda vai chegar, ao adicionar ele já abre a aba <b>Confirmação prévia</b>, para pedir a confirmação de comparecimento um dia antes.</p>
+      <p class="hint">Escolha o jeito mais fácil para o arquivo que você tem em mãos. Nas opções de arquivo e de lista colada, o aplicativo mostra <b>quantas pessoas encontrou</b> para você conferir antes de adicionar, e lista as linhas que não reconheceu para conferência manual — nada entra na lista sem a sua confirmação. Se a data da agenda ainda vai chegar, ao adicionar ele já abre a aba <b>Confirmação prévia</b>, para pedir a confirmação de comparecimento um dia antes.</p>
       <div class="options">
         <button type="button" class="option" data-open-input="fileInput">
           <span class="option-num" aria-hidden="true">1</span>
@@ -377,7 +384,7 @@
         <button type="button" class="option" data-open-input="scanInput">
           <span class="option-num" aria-hidden="true">2</span>
           <span><b>PDF digitalizado ou foto da agenda</b>
-          <small>Para PDF escaneado (foto dentro do PDF) ou foto da tela/papel: o aplicativo lê a imagem por OCR <b>neste aparelho</b> e mostra a prévia para conferir. Pode levar um minuto.</small></span>
+          <small>Para PDF escaneado (foto dentro do PDF) ou foto da tela/papel: o aplicativo lê a imagem por OCR <b>neste aparelho</b> — se a foto estiver deitada de lado, ele gira sozinho — e mostra a prévia com quantas pessoas encontrou. Pode levar um minuto.</small></span>
         </button>
         <button type="button" class="option" data-goto-field="pasteBox">
           <span class="option-num" aria-hidden="true">3</span>
@@ -407,6 +414,11 @@
       <div class="preview-count"><b id="previewCount">0</b><span id="previewCountLabel">pessoas encontradas</span></div>
       <div class="preview-meta" id="previewMeta"></div>
       <ul class="preview-list" id="previewList"></ul>
+      <div class="preview-check" id="previewUnrecognized" hidden>
+        <h3 id="previewUnrecognizedTitle">Confira manualmente</h3>
+        <p>Estas linhas foram lidas, mas não viraram pessoa automaticamente (ou o cartão SUS ficou incompleto). Confira com a agenda: quem faltar, adicione pela <b>opção 4</b> aqui embaixo.</p>
+        <ul id="previewUnrecognizedList"></ul>
+      </div>
       <div class="row-actions">
         <button class="btn gold" id="confirmImport" type="button">Adicionar à lista do dia</button>
         <button class="btn" id="cancelImport" type="button">Cancelar</button>
@@ -476,7 +488,6 @@
   "use strict";
   var WEEKDAYS = ["Domingo","Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira","Sábado"];
   var WEEKDAYS_SHORT = ["domingo","segunda","terça","quarta","quinta","sexta","sábado"];
-  var MAX_IMPORT = 300; /* uma agenda do dia nunca tem milhares de pessoas */
 
   /* Escala semanal recorrente (dezembro, seguindo em janeiro) */
   var scale = [
@@ -499,7 +510,7 @@
   var restoreInfo = null; /* {date, savedAt, count} quando havia expediente salvo */
   var finalizePromptShown = false;
   var shownSus = {}; /* id -> true quando o cartão está visível */
-  var pendingImport = null; /* {people, meta, source, skipped, duplicates} */
+  var pendingImport = null; /* {people, found, meta, source, unrecognized, duplicates} */
   var confirmQueue = null; /* fila de envio da confirmação: {ids, total, done, skipped, finished} */
 
   var $ = function(id){ return document.getElementById(id); };
@@ -1133,69 +1144,198 @@
     saveState();
   });
 
-  /* ---------------- importação: validação ----------------
-     Correção do problema das "quase cinco mil pessoas": o PDF da agenda
-     era lido como texto puro e cada linha interna do arquivo virava uma
-     "pessoa". Agora o PDF é lido como PDF (tabela), arquivo binário é
-     recusado, linha que não parece pessoa é descartada, há um teto de
-     pessoas por importação e nada entra sem a prévia de conferência. */
+  /* ---------------- importação: validação e leitura de linhas ----------------
+     A agenda real da SECOSE é uma tabela larga (Seq | Cartão SUS | Nome |
+     Hora Agendada | Idade | Nascimento | Telefone | Tipo | Procedimento |
+     Origem | Hora Chegada | Família) e a coluna do nome é estreita: o nome
+     quebra em duas ou três linhas e, na linha principal, muitas vezes só
+     aparece o primeiro nome. A leitura antiga exigia nome com duas palavras
+     na mesma linha e descartava o resto em silêncio — por isso só entravam
+     3 pessoas de uma lista inteira. Agora:
+       - nome com uma palavra só vale, desde que a linha tenha cartão SUS
+         (ou telefone) ancorando a pessoa, e as linhas seguintes de
+         continuação completam o nome;
+       - cartão SUS é aceito com espaços, pontos ou traços entre os números
+         e com letras que a leitura por foto confunde com números;
+       - não há limite de quantidade de pessoas por importação;
+       - linha que não é reconhecida NÃO some: ela vai para a lista de
+         conferência manual na prévia, para adicionar pela opção 4. */
+  var HEADER_WORDS = { seq:1, cartao:1, sus:1, nome:1, telefone:1, origem:1,
+    idade:1, nascimento:1, hora:1, agendada:1, chegada:1, tipo:1,
+    procedimento:1, proced:1, familia:1, consulta:1, agenda:1,
+    executante:1, profissional:1, data:1, impresso:1, pagina:1,
+    ecocardiograma:1, ecocardiografia:1, transtoracico:1, atendimento:1,
+    retorno:1, paciente:1, pacientes:1 };
+  function isHeaderLine(line){
+    var words = normalize(line).split(/[^a-z0-9]+/).filter(Boolean);
+    if (!words.length) return false;
+    var hits = words.filter(function(w){ return HEADER_WORDS[w]; }).length;
+    return hits >= 3 && hits >= words.length * 0.5;
+  }
   function isGarbageLine(line){
     if (/[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(line)) return true;
     var n = normalize(line);
     if (/^(%pdf|obj\b|endobj|stream|endstream|xref|trailer|startxref)/.test(n)) return true;
     if (/(flatedecode|fontdescriptor|tounicode|mediabox|contents\s+\d|obj\s*<<)/.test(n)) return true;
     if (/^(consulta de agenda|data:|procedimento:|executante:|profissional:|impresso em)/.test(n)) return true;
-    if (/seq/.test(n) && /cartao/.test(n) && /nome/.test(n)) return true; /* cabeçalho da tabela */
+    if (isHeaderLine(line)) return true; /* cabeçalho da tabela */
     if (/^\d+\s*\/\s*\d+$/.test(line.trim())) return true; /* número de página */
     return false;
   }
+  /* Letras que a leitura por foto troca por números parecidos. Só são
+     corrigidas dentro de sequências quase só de números (cartão/telefone),
+     nunca no nome da pessoa. */
+  var OCR_DIGIT_FIX = { O:"0", o:"0", Q:"0", D:"0", l:"1", I:"1", "|":"1",
+    Z:"2", A:"4", S:"5", G:"6", B:"8", g:"9", q:"9" };
+  function fixNumericToken(tok){
+    return String(tok || "").replace(/[OoQDlI|ZASGBgq]/g, function(c){
+      return OCR_DIGIT_FIX[c] || c;
+    });
+  }
+  /* Cartão SUS a partir de um trecho: aceita espaços/pontos/traços entre
+     os números e letras confundidas. Se vier colado no número de sequência
+     (16 ou 17 números), o cartão são os 15 últimos. Devolve também se a
+     leitura ficou completa (15 números sem nenhuma letra trocada). */
+  function susFromRaw(raw){
+    var compact = String(raw || "").replace(/[\s.\-]/g, "");
+    var fixed = fixNumericToken(compact);
+    var d = digits(fixed);
+    var substituted = /[A-Za-z|]/.test(compact);
+    var sus = d, complete = (d.length === 15 && !substituted);
+    if (d.length > 15){ sus = d.slice(-15); complete = !substituted; }
+    return { sus:sus, complete:complete, digitCount:d.length };
+  }
+  /* Procura um cartão SUS num trecho de texto: sequência longa de números
+     (com separadores ou letras confundidas), sem ser data nem telefone. */
+  function findSusInText(text){
+    var re = /[0-9OoQDlI|ZASGBgq][0-9OoQDlI|ZASGBgq .\-]{10,}[0-9OoQDlI|ZASGBgq]/g, m, best = null;
+    while ((m = re.exec(String(text || "")))){
+      if (m[0].indexOf("/") !== -1) continue;
+      /* não engolir a primeira letra do nome vizinho ("...8903 A" de Ana) */
+      var raw = m[0].replace(/(?:[ .\-][A-Za-z|])+$/, "")
+                    .replace(/^[A-Za-z|][ .\-]/, "");
+      var info = susFromRaw(raw);
+      if (info.digitCount < 13 || info.digitCount > 18) continue;
+      if (!best || info.digitCount > best.info.digitCount){
+        best = { info:info, start:m.index, end:m.index + raw.length, raw:raw };
+      }
+      if (info.digitCount === 15) break;
+    }
+    return best;
+  }
+  function cleanNameWords(text, maxWords){
+    var words = String(text || "").match(/[A-Za-zÀ-ÿ']+/g) || [], out = [];
+    for (var i = 0; i < words.length && out.length < (maxWords || 8); i++){
+      var w = words[i].replace(/^'+|'+$/g, "");
+      if (w.length < 2) continue;
+      if (HEADER_WORDS[normalize(w)] && out.length >= 1) break;
+      if (HEADER_WORDS[normalize(w)]) continue;
+      out.push(w);
+    }
+    return out;
+  }
+  function titleCaseName(name){
+    if (name !== name.toUpperCase()) return name;
+    return name.toLowerCase().replace(/(^|\s)([a-zà-ÿ])/g, function(m, sp, ch){
+      return sp + ch.toUpperCase();
+    }).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, function(m){ return m.toLowerCase(); });
+  }
   function looksLikePerson(p){
     var name = cleanText(p.name);
-    if (name.length < 5 || name.length > 90) return false;
-    var words = name.split(" ").filter(function(w){ return /[A-Za-zÀ-ÿ]{2,}/.test(w); });
-    if (words.length < 2) return false; /* nome completo, não uma palavra solta */
     var letters = (name.match(/[A-Za-zÀ-ÿ]/g) || []).length;
-    if (letters / name.length < 0.6) return false;
-    if (p.sus && digits(p.sus).length !== 15) return false;
+    if (letters < 3) return false;
+    var words = name.split(" ").filter(function(w){ return /[A-Za-zÀ-ÿ]{2,}/.test(w); });
+    if (!words.length) return false;
+    /* uma palavra só (primeiro nome) vale quando há cartão ou telefone
+       ancorando a linha — é assim que a tabela quebra o nome */
+    if (words.length === 1 && digits(p.sus).length < 13 && digits(p.phone).length < 8) return false;
+    if (letters / Math.max(1, name.length) < 0.55) return false;
     return true;
   }
-  function parseLine(line){
-    var parts = line.split(/[;\t|]/).map(function(x){ return cleanText(x); }).filter(Boolean);
-    if (parts.length === 1 && line.indexOf(",") !== -1){
-      parts = line.split(",").map(function(x){ return cleanText(x); }).filter(Boolean);
+  function findTimeInText(text){
+    var m = String(text || "").match(/\b([01]?\d|2[0-3])[:h]([0-5]\d)\b/);
+    return m ? pad(+m[1]) + ":" + m[2] : "";
+  }
+  function findPhoneInText(text){
+    var clean = String(text || "")
+      .replace(/\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/g, " ") /* nascimento */
+      .replace(/\b([01]?\d|2[0-3])[:h][0-5]\d\b/g, " ");      /* horário */
+    var patterns = [
+      /\(\d{2}\)\s?9\d{4}[ .-]?\d{4}/, /\b\d{2}[ .-]9\d{4}[ .-]?\d{4}\b/,
+      /\b\d{11}\b/, /\b9\d{4}[ .-]?\d{4}\b/,
+      /\(\d{2}\)\s?\d{4}[ .-]?\d{4}/, /\b\d{2}[ .-]\d{4}[ .-]?\d{4}\b/,
+      /\b\d{10}\b/, /\b\d{4}[ .-]\d{4}\b/
+    ];
+    for (var i = 0; i < patterns.length; i++){
+      var m = clean.match(patterns[i]);
+      if (m && phoneValid(m[0])) return digits(m[0]);
     }
-    var p = { name:"", sus:"", phone:"", origin:"", scheduled:"" };
-    var rest = [];
+    return "";
+  }
+  /* Uma linha solta (lista colada, CSV/TXT): reconhece cartão SUS com
+     separadores, telefone e horário em qualquer ordem. */
+  function parseLine(line){
+    var p = { name:"", sus:"", phone:"", origin:"", scheduled:"", susIncomplete:false };
+    var susHit = findSusInText(line);
+    var rest = line;
+    if (susHit){
+      p.sus = susHit.info.sus;
+      p.susIncomplete = !susHit.info.complete;
+      rest = line.slice(0, susHit.start) + " ; " + line.slice(susHit.end);
+    }
+    p.scheduled = findTimeInText(rest);
+    p.phone = findPhoneInText(rest.replace(/\d{13,}/g, " "));
+    var parts = rest.split(/[;\t|,]/).map(function(x){ return cleanText(x); }).filter(Boolean);
+    var nameParts = [];
     parts.forEach(function(part){
       var d = digits(part);
-      var timeMatch = part.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
-      if (d.length === 15 && !p.sus){ p.sus = d; }
-      else if (timeMatch && !p.scheduled){ p.scheduled = pad(+timeMatch[1]) + ":" + timeMatch[2]; }
-      else if (d.length >= 8 && d.length <= 13 && /^[\d\s()+-]+$/.test(part) && !p.phone){ p.phone = part; }
-      else rest.push(part);
+      if (/^([01]?\d|2[0-3])[:h][0-5]\d$/.test(part)) return;
+      if (d.length >= 8 && /^[\d\s()+\-]+$/.test(part)) return; /* telefone */
+      if (/^\d{1,3}$/.test(part)) return;                        /* sequência/idade */
+      if (/^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}$/.test(part)) return; /* nascimento */
+      var words = cleanNameWords(part, 8);
+      if (words.length) nameParts.push(words.join(" "));
     });
-    if (!p.sus){
-      var m = line.match(/\b\d{15}\b/);
-      if (m) p.sus = m[0];
-    }
-    if (rest.length){
-      rest.sort(function(a,b){ return b.length - a.length; });
-      p.name = cleanText(rest[0].replace(/\b\d{15}\b/g, ""));
-      if (rest[1]) p.origin = rest[1];
+    if (nameParts.length){
+      nameParts.sort(function(a, b){ return b.length - a.length; });
+      p.name = titleCaseName(cleanText(nameParts[0]));
+      if (nameParts[1]) p.origin = titleCaseName(nameParts[1]);
     }
     return p;
   }
+  /* Texto com uma pessoa por linha (colar, CSV, TXT). Linha só com letras
+     logo depois de uma pessoa é a continuação do nome que quebrou em duas
+     linhas. O que não for reconhecido volta em `unrecognized` para a
+     conferência manual — nada é descartado em silêncio. */
   function parseTextToPeople(text){
-    var people = [], skipped = 0;
+    var people = [], unrecognized = [];
     String(text || "").split(/\r?\n/).forEach(function(raw){
-      var line = raw.trim();
+      var line = cleanText(raw);
       if (!line) return;
-      if (isGarbageLine(line)){ skipped++; return; }
+      if (isGarbageLine(line)) return;
       var p = parseLine(line);
-      if (!looksLikePerson(p)){ skipped++; return; }
-      people.push(p);
+      var last = people[people.length - 1];
+      /* continuação do nome quebrado em duas linhas: linha só com letras
+         logo depois de uma pessoa com cartão/telefone completa o nome dela
+         (não vira uma pessoa nova chamada "de Souza") */
+      var contWords = cleanNameWords(line, 4);
+      if (last && (digits(last.sus).length >= 13 || digits(last.phone).length >= 8) &&
+          contWords.length && contWords.length <= 3 &&
+          !/\d/.test(line) && !/[;\t|,:]/.test(line) &&
+          last.name.split(" ").length < 6){
+        last.name = titleCaseName(cleanText(last.name + " " + contWords.join(" ")));
+        return;
+      }
+      /* pessoa de verdade tem cartão, telefone, horário ou a estrutura
+         com separadores; frase solta vai para a conferência */
+      var anchored = digits(p.sus).length >= 13 || digits(p.phone).length >= 8 ||
+        !!p.scheduled || /[;\t|,]/.test(line);
+      if (anchored && looksLikePerson(p)){ people.push(p); return; }
+      if (/[A-Za-zÀ-ÿ]{3,}/.test(line) || digits(line).length >= 8){
+        unrecognized.push(line.slice(0, 160));
+      }
     });
-    return { people:people, skipped:skipped };
+    return { people:people, unrecognized:unrecognized, skipped:unrecognized.length };
   }
   function looksBinary(text){
     var s = String(text || "");
@@ -1205,7 +1345,166 @@
     return bad / s.length > 0.02;
   }
 
-  /* ---------------- importação: PDF da agenda ---------------- */
+  /* ---------------- importação: PDF da agenda ----------------
+     PDF direto do sistema (com texto por dentro): a tabela é remontada
+     pelas posições — colunas a partir do cabeçalho (Seq | Cartão SUS |
+     Nome | Hora Agendada | ...), com fronteira no meio do caminho entre
+     uma coluna e outra (o cabeçalho costuma ficar centrado e o dado,
+     alinhado à esquerda). Nome/origem que quebram em duas linhas vêm nas
+     linhas seguintes, sem sequência nem cartão, e completam a pessoa
+     anterior. Página de continuação sem cabeçalho reaproveita as colunas
+     da página anterior. Linha da tabela que não virar pessoa vai para a
+     conferência manual na prévia. */
+  function headerColumnOf(word){
+    var t = normalize(word).replace(/[^a-z]/g, "");
+    if (t === "seq") return "seq";
+    if (t === "cartao" || t === "sus") return "sus";
+    if (t === "nome" || t === "paciente") return "nome";
+    if (t === "agendada") return "hora";
+    if (t === "chegada") return "chegada";
+    if (t === "idade") return "idade";
+    if (t === "nascimento") return "nasc";
+    if (t === "telefone") return "tel";
+    if (t === "tipo") return "tipo";
+    if (t.indexOf("proced") === 0) return "proced";
+    if (t === "origem") return "origem";
+    if (t.indexOf("famil") === 0) return "familia";
+    return null;
+  }
+  function clusterRows(items){
+    var sorted = items.slice().sort(function(a, b){ return b.y - a.y || a.x - b.x; });
+    var rows = [];
+    sorted.forEach(function(it){
+      var row = rows[rows.length - 1];
+      if (row && Math.abs(row.y - it.y) <= 5){ row.items.push(it); }
+      else rows.push({ y:it.y, items:[it] });
+    });
+    rows.forEach(function(row){
+      row.items.sort(function(a, b){ return a.x - b.x; });
+      row.text = row.items.map(function(it){ return it.str; }).join(" ");
+    });
+    return rows;
+  }
+  /* Uma página de itens de texto do PDF -> pessoas. `state` carrega as
+     colunas e a última pessoa entre páginas. */
+  function parsePdfPageItems(items, state){
+    var rows = clusterRows(items);
+    /* cabeçalho: linha com Nome + (Cartão/Seq/Telefone); o cabeçalho pode
+       quebrar em duas linhas ("Hora" / "Agendada", "Cartão" / "SUS") */
+    var headerIdx = -1, colmap = null;
+    for (var i = 0; i < rows.length; i++){
+      var colsHere = {};
+      rows[i].items.forEach(function(it){
+        it.str.split(/\s+/).forEach(function(w){
+          var c = headerColumnOf(w);
+          if (c) colsHere[c] = true;
+        });
+      });
+      if (colsHere.nome && (colsHere.sus || colsHere.seq || colsHere.tel)){
+        headerIdx = i;
+        var headerItems = rows[i].items.slice();
+        if (rows[i + 1] && rows[i].y - rows[i + 1].y <= 16){
+          var belowCols = rows[i + 1].items.some(function(it){
+            return it.str.split(/\s+/).some(function(w){ return headerColumnOf(w); });
+          });
+          var belowHasSus = !!findSusInText(rows[i + 1].text);
+          if (belowCols && !belowHasSus) headerItems = headerItems.concat(rows[i + 1].items);
+        }
+        var seen = {};
+        colmap = [];
+        headerItems.forEach(function(it){
+          var c = null;
+          it.str.split(/\s+/).forEach(function(w){ if (!c) c = headerColumnOf(w); });
+          if (c && !seen[c]){
+            seen[c] = true;
+            colmap.push({ c:c, cx:it.x + (it.w || 0) / 2 });
+          }
+        });
+        colmap.sort(function(a, b){ return a.cx - b.cx; });
+        /* "Hora" sozinho antes de "Agendada" é a hora agendada; o segundo
+           "Hora" é a hora de chegada — já resolvido pelas palavras
+           agendada/chegada; se só houver "hora", vale como agendada */
+        break;
+      }
+    }
+    if (colmap && colmap.length >= 2) state.colmap = colmap;
+    else colmap = state.colmap;
+
+    function colOf(it){
+      if (!colmap) return null;
+      var cx = it.x + (it.w || 0) / 2, chosen = colmap[0].c;
+      for (var k = 1; k < colmap.length; k++){
+        var boundary = (colmap[k - 1].cx + colmap[k].cx) / 2;
+        if (cx >= boundary) chosen = colmap[k].c;
+      }
+      return chosen;
+    }
+
+    rows.forEach(function(row, idx){
+      if (headerIdx !== -1 && idx <= headerIdx) return; /* topo/cabeçalho */
+      var line = cleanText(row.text);
+      if (!line || isGarbageLine(line)) return;
+      if (!colmap){
+        /* sem tabela reconhecida: tenta a linha como texto comum */
+        var p0 = parseLine(line);
+        if (looksLikePerson(p0)){ state.people.push(p0); state.last = p0; }
+        else if (state.last && !/\d/.test(line) && cleanNameWords(line, 4).length &&
+                 cleanNameWords(line, 4).length <= 3 && line.indexOf(":") === -1){
+          state.last.name = titleCaseName(cleanText(state.last.name + " " +
+            cleanNameWords(line, 4).join(" ")));
+        } else if (/[A-Za-zÀ-ÿ]{3,}/.test(line) || digits(line).length >= 8){
+          state.unrecognized.push(line.slice(0, 160));
+        }
+        return;
+      }
+      var cells = {};
+      row.items.forEach(function(it){
+        var c = colOf(it);
+        if (c) (cells[c] = cells[c] || []).push(it.str);
+      });
+      function cell(c){ return cleanText((cells[c] || []).join(" ")); }
+      var susHit = findSusInText(cell("sus")) || findSusInText(line);
+      var seq = digits(cell("seq"));
+      var nameWords = cleanNameWords(cell("nome"), 8);
+      var phone = findPhoneInText(cell("tel")) || findPhoneInText(line.replace(/\d{13,}/g, " "));
+      var scheduled = findTimeInText(cell("hora"));
+      var isPersonRow = !!(susHit || (seq && nameWords.length) ||
+        (nameWords.length >= 2 && (phone || scheduled)));
+      if (isPersonRow){
+        if (!nameWords.length){
+          state.unrecognized.push(line.slice(0, 160));
+          state.last = null;
+          return;
+        }
+        var person = {
+          name: titleCaseName(nameWords.join(" ")),
+          sus: susHit ? susHit.info.sus : "",
+          susIncomplete: susHit ? !susHit.info.complete : true,
+          phone: phone,
+          origin: titleCaseName(cleanNameWords(cell("origem"), 5).join(" ")),
+          scheduled: scheduled
+        };
+        if (looksLikePerson(person)){ state.people.push(person); state.last = person; }
+        else { state.unrecognized.push(line.slice(0, 160)); state.last = null; }
+        return;
+      }
+      /* linha de continuação: nome/origem que quebraram em duas linhas */
+      var contName = cleanNameWords(cell("nome"), 4);
+      var contOrigin = cleanNameWords(cell("origem"), 4);
+      if (state.last && (contName.length || contOrigin.length) && !susHit){
+        if (contName.length && state.last.name.split(" ").length < 7){
+          state.last.name = titleCaseName(cleanText(state.last.name + " " + contName.join(" ")));
+        }
+        if (contOrigin.length && !state.last.origin){
+          state.last.origin = titleCaseName(contOrigin.join(" "));
+        }
+        return;
+      }
+      if (/[A-Za-zÀ-ÿ]{3,}/.test(line) || digits(line).length >= 8){
+        state.unrecognized.push(line.slice(0, 160));
+      }
+    });
+  }
   function parseAgendaPdf(arrayBuffer){
     if (!window.pdfjsLib){
       return Promise.reject(new Error("O leitor de PDF não carregou. Verifique a internet, recarregue a página e tente de novo."));
@@ -1213,7 +1512,8 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc =
       "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     return pdfjsLib.getDocument({ data:new Uint8Array(arrayBuffer) }).promise.then(function(doc){
-      var people = [], meta = {}, chain = Promise.resolve(), textChars = 0;
+      var meta = {}, chain = Promise.resolve(), textChars = 0;
+      var state = { people:[], unrecognized:[], colmap:null, last:null };
       var pageNums = [];
       for (var i = 1; i <= doc.numPages; i++) pageNums.push(i);
       pageNums.forEach(function(num){
@@ -1222,7 +1522,8 @@
         }).then(function(tc){
           var items = tc.items.filter(function(it){ return it.str && cleanText(it.str); })
             .map(function(it){
-              return { str:cleanText(it.str), x:it.transform[4], y:it.transform[5] };
+              return { str:cleanText(it.str), x:it.transform[4], y:it.transform[5],
+                       w:it.width || 0 };
             });
           items.forEach(function(it){
             textChars += it.str.length;
@@ -1232,68 +1533,16 @@
             if ((m = it.str.match(/Executante:\s*([^|]+)/))) meta.place = cleanText(m[1]);
             if ((m = it.str.match(/Procedimento:\s*([^|]+)/))) meta.procedure = cleanText(m[1]);
           });
-          /* colunas a partir do cabeçalho da tabela (Seq | Cartão SUS | Nome | ...) */
-          var seq = null;
-          items.forEach(function(it){ if (!seq && normalize(it.str) === "seq") seq = it; });
-          if (!seq) return;
-          var colmap = [];
-          items.filter(function(it){ return Math.abs(it.y - seq.y) < 4; })
-            .sort(function(a,b){ return a.x - b.x; })
-            .forEach(function(it){
-              var t = normalize(it.str), c = null;
-              if (t === "seq") c = "seq";
-              else if (t.indexOf("cartao") === 0) c = "sus";
-              else if (t === "nome") c = "nome";
-              else if (t.indexOf("hora agendada") === 0) c = "hora";
-              else if (t === "idade") c = "idade";
-              else if (t === "nascimento") c = "nasc";
-              else if (t === "telefone") c = "tel";
-              else if (t === "tipo") c = "tipo";
-              else if (t.indexOf("proced") === 0) c = "proced";
-              else if (t === "origem") c = "origem";
-              else if (t.indexOf("hora chegada") === 0) c = "chegada";
-              else if (t.indexOf("famil") === 0) c = "familia";
-              if (c) colmap.push({ c:c, x:it.x });
-            });
-          function colOf(x){
-            var c = null;
-            colmap.forEach(function(cm){ if (x >= cm.x - 4) c = cm.c; });
-            return c;
-          }
-          /* cada cartão SUS (15 números) ancora uma pessoa; as células do
-             nome/origem quebram em várias linhas ao redor dela */
-          var anchors = items.filter(function(it){ return /^\d{15}$/.test(it.str); })
-            .sort(function(a,b){ return b.y - a.y; });
-          anchors.forEach(function(anchor, idx){
-            var yTop = idx === 0 ? seq.y - 4 : (anchors[idx-1].y + anchor.y) / 2;
-            var yBot = idx === anchors.length - 1 ? anchor.y - 32 : (anchor.y + anchors[idx+1].y) / 2;
-            var cells = {};
-            items.forEach(function(it){
-              if (it.y < yTop && it.y > yBot){
-                var c = colOf(it.x);
-                if (!c) return;
-                (cells[c] = cells[c] || []).push(it);
-              }
-            });
-            function cellText(c){
-              return (cells[c] || []).sort(function(a,b){ return b.y - a.y || a.x - b.x; })
-                .map(function(it){ return it.str; }).join(" ").replace(/\s+/g, " ").trim();
-            }
-            var person = {
-              name: cellText("nome"),
-              sus: anchor.str,
-              phone: digits(cellText("tel")),
-              origin: cellText("origem"),
-              scheduled: (cellText("hora").match(/([01]?\d|2[0-3]):([0-5]\d)/) || [""])[0]
-            };
-            if (looksLikePerson(person)) people.push(person);
-          });
+          parsePdfPageItems(items, state);
         });
       });
       /* doc e textChars voltam junto: se o PDF for digitalização (foto,
          sem texto por dentro), a mesma abertura é reaproveitada para
          desenhar a página e ler por OCR neste aparelho */
-      return chain.then(function(){ return { people:people, meta:meta, doc:doc, textChars:textChars }; });
+      return chain.then(function(){
+        return { people:state.people, unrecognized:state.unrecognized,
+                 meta:meta, doc:doc, textChars:textChars };
+      });
     });
   }
 
@@ -1303,7 +1552,16 @@
      também para foto da agenda, a página/imagem é desenhada num canvas e
      lida por OCR (Tesseract.js) rodando NESTE aparelho: nenhum dado de
      paciente sai daqui. Só a ferramenta de leitura é baixada da internet
-     na primeira vez. O resultado passa pela mesma prévia de conferência. */
+     na primeira vez. O resultado passa pela mesma prévia de conferência.
+
+     A foto real da agenda tem três armadilhas que a leitura antiga não
+     vencia: (1) página deitada de lado (a tabela é larga e a foto sai
+     girada) — se a primeira leitura não achar a tabela, o aplicativo gira
+     a imagem e tenta de novo; (2) foto bem clarinha, com a letra cinza —
+     o contraste é esticado a partir do tom do papel; (3) coluna do nome
+     estreita, com o nome quebrado em várias linhas — a tabela é remontada
+     pelas POSIÇÕES das palavras: cada cartão SUS ancora uma pessoa e o
+     nome é juntado das linhas da coluna do nome até a próxima pessoa. */
   var ocrLibPromise = null, importBusy = false;
   function loadOcrLib(){
     if (window.Tesseract) return Promise.resolve();
@@ -1344,33 +1602,118 @@
       }
     };
   }
-  function ocrCanvas(canvas, pageNum, totalPages){
-    return loadOcrLib().then(function(){
-      return Tesseract.recognize(canvas, "por", { logger: ocrLogger(pageNum, totalPages) });
-    }).then(function(result){
-      return (result && result.data && result.data.text) || "";
-    });
-  }
-  /* tons de cinza + contraste: ajuda o OCR em foto de tela/papel */
+  /* tons de cinza + esticamento de contraste a partir do tom do papel:
+     foto clarinha (letra cinza sobre fundo quase branco) fica preta no
+     branco; digitalização normal praticamente não muda */
   function prepareCanvasForOcr(canvas){
     try {
       var ctx = canvas.getContext("2d");
       var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       var d = img.data, i, gray, sum = 0, count = d.length / 4;
+      var hist = new Array(256).fill(0);
       for (i = 0; i < d.length; i += 4){
-        gray = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-        d[i] = d[i+1] = d[i+2] = gray;
+        gray = Math.round(0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2]);
+        d[i] = gray;
+        hist[gray]++;
         sum += gray;
       }
       var invert = (sum / count) < 110; /* foto escura: inverte para fundo claro */
+      function percentile(p){
+        var target = count * p, acc = 0;
+        for (var v = 0; v < 256; v++){ acc += hist[v]; if (acc >= target) return v; }
+        return 255;
+      }
+      var lo, hi;
+      if (invert){ lo = 255 - percentile(0.5); hi = 255 - percentile(0.005); }
+      else { lo = percentile(0.005); hi = Math.max(lo + 40, percentile(0.5) - 4); }
+      if (hi - lo < 40){ lo = Math.max(0, hi - 160); }
       for (i = 0; i < d.length; i += 4){
         gray = invert ? 255 - d[i] : d[i];
-        gray = Math.max(0, Math.min(255, (gray - 128) * 1.18 + 128));
+        gray = Math.max(0, Math.min(255, (gray - lo) * 255 / (hi - lo)));
         d[i] = d[i+1] = d[i+2] = gray;
       }
       ctx.putImageData(img, 0, 0);
     } catch (e) { /* sem preparo, o OCR tenta do jeito que está */ }
     return canvas;
+  }
+  function rotateCanvas(canvas, degreesClockwise){
+    var swap = Math.abs(degreesClockwise) === 90;
+    var out = document.createElement("canvas");
+    out.width = swap ? canvas.height : canvas.width;
+    out.height = swap ? canvas.width : canvas.height;
+    var ctx = out.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.translate(out.width / 2, out.height / 2);
+    ctx.rotate(degreesClockwise * Math.PI / 180);
+    ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    return out;
+  }
+  function ocrCanvasRaw(canvas, pageNum, totalPages){
+    return loadOcrLib().then(function(){
+      return Tesseract.recognize(canvas, "por", { logger: ocrLogger(pageNum, totalPages) });
+    }).then(function(result){
+      var data = (result && result.data) || {};
+      return {
+        text: data.text || "",
+        confidence: data.confidence || 0,
+        words: (data.words || []).map(function(w){
+          return { t:String(w.text || ""), c:w.confidence || 0,
+                   x0:w.bbox.x0, y0:w.bbox.y0, x1:w.bbox.x1, y1:w.bbox.y1 };
+        }).filter(function(w){ return w.t; })
+      };
+    });
+  }
+  /* palavra que parece cartão SUS: sequência longa quase só de números,
+     aceitando letras confundidas e separadores */
+  function isSusWord(t){
+    var compact = String(t || "").replace(/[\s.\-]/g, "");
+    if (compact.length < 12 || compact.length > 18) return false;
+    if (String(t).indexOf("/") !== -1) return false;
+    var d = digits(fixNumericToken(compact)).length;
+    return d >= 10 && d / compact.length >= 0.7;
+  }
+  function ocrScore(result){
+    var anchors = 0, lastY = -9999;
+    result.words.slice().sort(function(a, b){ return a.y0 - b.y0; }).forEach(function(w){
+      if (isSusWord(w.t) && Math.abs(w.y0 - lastY) > 30){ anchors++; lastY = w.y0; }
+    });
+    var headerSeen = {};
+    result.words.forEach(function(w){
+      var n = normalize(w.t).replace(/[^a-z]/g, "");
+      if (HEADER_WORDS[n]) headerSeen[n] = true;
+    });
+    var headerHits = Object.keys(headerSeen).length;
+    return { anchors:anchors, headerHits:headerHits,
+             score:anchors * 10 + headerHits * 4 + (result.confidence || 0) / 5 };
+  }
+  function ocrLooksLikeAgenda(result){
+    var s = ocrScore(result);
+    return s.anchors >= 5 || (s.anchors >= 2 && s.headerHits >= 3) ||
+           (s.anchors >= 1 && s.headerHits >= 5);
+  }
+  /* Lê a imagem; se não parecer a tabela da agenda (foto deitada), gira
+     a imagem e tenta de novo, ficando com a melhor leitura. */
+  function ocrCanvas(canvas, pageNum, totalPages){
+    return ocrCanvasRaw(canvas, pageNum, totalPages).then(function(first){
+      if (ocrLooksLikeAgenda(first)) return first;
+      var best = first, bestScore = ocrScore(first).score;
+      var angles = [-90, 90, 180], chain = Promise.resolve(), found = false;
+      angles.forEach(function(angle){
+        chain = chain.then(function(){
+          if (found) return null;
+          setOcrProgress(5, "A foto parece deitada de lado — girando a imagem e lendo de novo" +
+            (totalPages > 1 ? " (página " + pageNum + " de " + totalPages + ")" : "") + "…");
+          return ocrCanvasRaw(rotateCanvas(canvas, angle), pageNum, totalPages)
+            .then(function(r){
+              var s = ocrScore(r).score;
+              if (s > bestScore){ best = r; bestScore = s; }
+              if (ocrLooksLikeAgenda(r)) found = true;
+            });
+        });
+      });
+      return chain.then(function(){ return best; });
+    });
   }
   function renderPdfPageCanvas(page){
     var base = page.getViewport({ scale:1 });
@@ -1389,20 +1732,16 @@
     });
   }
   function ocrPdfDocument(doc){
-    var total = Math.min(doc.numPages, 10), texts = [], chain = Promise.resolve();
+    var total = doc.numPages, results = [], chain = Promise.resolve();
     for (var n = 1; n <= total; n++){
       (function(num){
         chain = chain.then(function(){ return doc.getPage(num); })
           .then(renderPdfPageCanvas)
           .then(function(canvas){ return ocrCanvas(canvas, num, total); })
-          .then(function(text){ texts.push(text); });
+          .then(function(r){ results.push(r); });
       })(n);
     }
-    return chain.then(function(){
-      var r = parseOcrText(texts.join("\n"));
-      if (doc.numPages > total) r.meta.truncatedPages = doc.numPages;
-      return r;
-    });
+    return chain.then(function(){ return mergeOcrResults(results); });
   }
   function ocrImageFile(file){
     return new Promise(function(resolve, reject){
@@ -1427,29 +1766,11 @@
       img.src = url;
     }).then(function(canvas){
       return ocrCanvas(canvas, 1, 1);
-    }).then(function(text){
-      return parseOcrText(text);
+    }).then(function(r){
+      return mergeOcrResults([r]);
     });
   }
-
-  /* Texto lido da foto -> pessoas. Cada cartão SUS (15 números) ancora uma
-     pessoa, como na tabela do PDF: o nome vem logo depois dele, e telefone
-     e hora são procurados no trecho até o próximo cartão. Letras que o OCR
-     costuma confundir com números (O por 0, l por 1…) são corrigidas só
-     dentro de sequências quase só de números. */
-  var OCR_STOPWORDS = { nome:1, cartao:1, sus:1, telefone:1, origem:1, idade:1,
-    nascimento:1, hora:1, agendada:1, chegada:1, tipo:1, procedimento:1,
-    proced:1, familia:1, consulta:1, agenda:1, seq:1, executante:1,
-    profissional:1, data:1, impresso:1, pagina:1, ecocardiograma:1,
-    ecocardiografia:1, transtoracico:1, atendimento:1, retorno:1 };
-  function titleCaseName(name){
-    if (name !== name.toUpperCase()) return name;
-    return name.toLowerCase().replace(/(^|\s)([a-zà-ÿ])/g, function(m, sp, ch){
-      return sp + ch.toUpperCase();
-    }).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, function(m){ return m.toLowerCase(); });
-  }
-  function parseOcrText(rawText){
-    var text = String(rawText || "");
+  function ocrMetaFromText(text){
     var meta = { ocr:true }, m;
     if ((m = text.match(/data[:\s]*(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/i))){
       var dd = +m[1], mm = +m[2], yyyy = +m[3];
@@ -1465,110 +1786,380 @@
     meta.doctor = metaValue(/profissional[:\s]+([^\n|]+)/i) || undefined;
     meta.procedure = metaValue(/procedimento[:\s]+([^\n|]+)/i) || undefined;
     meta.place = metaValue(/executante[:\s]+([^\n|]+)/i) || undefined;
-
-    text = text.replace(/[A-Za-z0-9|]+/g, function(tok){
-      if (tok.length >= 7 && /^[0-9OoQlI|ZSB]+$/.test(tok) &&
-          (tok.match(/\d/g) || []).length >= tok.length * 0.6){
-        return tok.replace(/[OoQ]/g, "0").replace(/[lI|]/g, "1")
-          .replace(/Z/g, "2").replace(/S/g, "5").replace(/B/g, "8");
-      }
-      return tok;
-    });
-    /* cartão SUS escrito em grupos de 3 vira 15 números seguidos */
-    text = text.replace(/\b\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{3}\b/g,
-      function(g){ return digits(g); });
-
-    var anchors = [], re = /\d{14,16}/g;
-    while ((m = re.exec(text))){
-      var before = text.charAt(m.index - 1), after = text.charAt(m.index + m[0].length);
-      if (/\d/.test(before) || /\d/.test(after)) continue; /* parte de número maior */
-      anchors.push({ sus: m[0].length === 15 ? m[0] : "", start:m.index, end:m.index + m[0].length });
-    }
-
-    var people = [], skipped = 0;
-    anchors.forEach(function(anchor, idx){
-      var segEnd = idx + 1 < anchors.length ? anchors[idx+1].start : Math.min(text.length, anchor.end + 700);
-      var seg = text.slice(anchor.end, segEnd);
-      /* nome: palavras logo depois do cartão, até o primeiro número
-         (idade, nascimento…) ou palavra de cabeçalho/coluna */
-      var prefix = (seg.match(/^[^0-9]{0,160}/) || [""])[0];
-      var words = prefix.match(/[A-Za-zÀ-ÿ']+/g) || [], nameWords = [];
-      for (var i = 0; i < words.length && nameWords.length < 7; i++){
-        if (OCR_STOPWORDS[normalize(words[i])]){
-          if (nameWords.length >= 2) break;
-          continue;
-        }
-        nameWords.push(words[i]);
-      }
-      /* datas de nascimento saem antes de procurar telefone, para o ano
-         não virar um DDD inventado colado no número */
-      var segClean = seg.replace(/\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/g, " ");
-      var timeM = segClean.match(/\b([01]?\d|2[0-3])[:h]([0-5]\d)\b/);
-      var phoneM = segClean.match(/\(\d{2}\)\s?9\d{4}[ .-]?\d{4}/) ||
-                   segClean.match(/\b\d{2}[ .-]9\d{4}[ .-]?\d{4}\b/) ||
-                   segClean.match(/\b\d{11}\b/) ||
-                   segClean.match(/\b9\d{4}[ .-]?\d{4}\b/) ||
-                   segClean.match(/\b\d{2}[ .-]\d{4}[ .-]?\d{4}\b/) ||
-                   segClean.match(/\b\d{10}\b/) ||
-                   segClean.match(/\b\d{4}[ .-]\d{4}\b/);
-      var phone = phoneM ? digits(phoneM[0]) : "";
-      if (phone && !phoneValid(phone)) phone = "";
-      var person = {
-        name: titleCaseName(cleanText(nameWords.join(" "))),
-        sus: anchor.sus,
-        phone: phone,
-        origin: "",
-        scheduled: timeM ? pad(+timeM[1]) + ":" + timeM[2] : ""
-      };
-      if (looksLikePerson(person)) people.push(person); else skipped++;
-    });
-
-    if (!people.length){
-      /* sem cartão SUS legível, só aceita linha com telefone — foto
-         borrada não pode virar "pessoa" com nome inventado */
-      var fallback = parseTextToPeople(text);
-      people = fallback.people.filter(function(p){
-        return digits(p.sus).length === 15 || digits(p.phone).length >= 8;
+    return meta;
+  }
+  function mergeOcrResults(results){
+    var people = [], unrecognized = [], meta = { ocr:true };
+    results.forEach(function(r){
+      var parsed = parseOcrResult(r.words, r.text);
+      people = people.concat(parsed.people);
+      unrecognized = unrecognized.concat(parsed.unrecognized);
+      var m = ocrMetaFromText(r.text);
+      ["date","doctor","procedure","place"].forEach(function(k){
+        if (!meta[k] && m[k]) meta[k] = m[k];
       });
-      skipped += fallback.skipped;
-    }
-    return { people:people, meta:meta, skipped:skipped };
+    });
+    return { people:people, unrecognized:unrecognized,
+             skipped:unrecognized.length, meta:meta };
   }
 
-  /* ---------------- importação: prévia e confirmação ---------------- */
-  function prepareImport(people, meta, source, skipped, feedbackId){
-    if (!people.length){
+  /* Tabela remontada pelas posições das palavras da foto: cada cartão SUS
+     ancora uma pessoa; o nome é juntado das palavras da coluna do nome em
+     toda a altura da linha (nome quebrado em duas/três linhas), e telefone,
+     horário e origem são procurados nas suas colunas, na mesma faixa. */
+  function parseOcrWords(words){
+    var anchors = [];
+    words.forEach(function(w){
+      if (!isSusWord(w.t)) return;
+      var info = susFromRaw(w.t);
+      anchors.push({ word:w, cy:(w.y0 + w.y1) / 2, sus:info.sus,
+                     complete:info.complete, digitCount:info.digitCount });
+    });
+    /* cartão quebrado em grupos ("700 0012 3456 7890 12"): palavras
+       numéricas vizinhas na mesma linha que somam 13–16 números */
+    var numericWords = words.filter(function(w){
+      var compact = w.t.replace(/[\s.\-]/g, "");
+      return compact.length >= 2 && compact.length <= 6 &&
+        digits(fixNumericToken(compact)).length === compact.length;
+    }).sort(function(a, b){ return a.y0 - b.y0 || a.x0 - b.x0; });
+    for (var gi = 0; gi < numericWords.length; gi++){
+      var group = [numericWords[gi]], totalDigits = digits(group[0].t).length;
+      for (var gj = gi + 1; gj < numericWords.length && totalDigits < 16; gj++){
+        var prev = group[group.length - 1], cand = numericWords[gj];
+        if (Math.abs(cand.y0 - prev.y0) > 14 || cand.x0 - prev.x1 > 70 || cand.x0 < prev.x0) break;
+        group.push(cand);
+        totalDigits += digits(cand.t).length;
+      }
+      if (group.length >= 3 && totalDigits >= 13 && totalDigits <= 16){
+        var raw = group.map(function(w){ return w.t; }).join(" ");
+        var ginfo = susFromRaw(raw);
+        anchors.push({
+          word:{ t:raw, c:60, x0:group[0].x0, y0:group[0].y0,
+                 x1:group[group.length - 1].x1, y1:group[0].y1 },
+          cy:(group[0].y0 + group[0].y1) / 2, sus:ginfo.sus,
+          complete:ginfo.complete, digitCount:ginfo.digitCount
+        });
+        gi += group.length - 1;
+      }
+    }
+    if (!anchors.length) return null;
+    anchors.sort(function(a, b){ return a.cy - b.cy; });
+    /* a leitura às vezes duplica o cartão na mesma linha: fica a melhor */
+    var deduped = [];
+    anchors.forEach(function(a){
+      var prev = deduped[deduped.length - 1];
+      if (prev && Math.abs(a.cy - prev.cy) < 34){
+        if (a.digitCount > prev.digitCount ||
+            (a.digitCount === prev.digitCount && a.word.c > prev.word.c)){
+          deduped[deduped.length - 1] = a;
+        }
+      } else deduped.push(a);
+    });
+    anchors = deduped;
+
+    /* colunas a partir do cabeçalho da tabela, se ele foi lido */
+    var columns = null, headerY = null;
+    var nomeWords = words.filter(function(w){
+      return normalize(w.t).replace(/[^a-z]/g, "") === "nome";
+    });
+    nomeWords.forEach(function(nw){
+      var cols = {}, distinct = 0;
+      words.forEach(function(w){
+        if (Math.abs(w.y0 - nw.y0) > 95) return;
+        var c = headerColumnOf(w.t);
+        if (c && cols[c] === undefined){ cols[c] = w.x0; distinct++; }
+      });
+      if (cols.nome !== undefined && distinct >= 3 &&
+          (!columns || distinct > columns.distinct)){
+        columns = cols; columns.distinct = distinct; headerY = nw.y0;
+      }
+    });
+    /* foto torta: as colunas escorregam conforme desce a página; o
+       escorregamento é estimado pela posição dos cartões */
+    var slope = 0;
+    if (anchors.length >= 3){
+      var n = anchors.length, sx = 0, sy = 0, sxy = 0, syy = 0;
+      anchors.forEach(function(a){ sx += a.word.x0; sy += a.cy; sxy += a.word.x0 * a.cy; syy += a.cy * a.cy; });
+      var denom = n * syy - sy * sy;
+      if (denom) slope = Math.max(-0.15, Math.min(0.15, (n * sxy - sx * sy) / denom));
+    }
+    function colX(c, y){
+      if (!columns || columns[c] === undefined) return null;
+      return columns[c] + slope * (y - headerY);
+    }
+    /* altura típica de uma linha da tabela */
+    var gaps = [];
+    for (var i = 1; i < anchors.length; i++) gaps.push(anchors[i].cy - anchors[i - 1].cy);
+    gaps.sort(function(a, b){ return a - b; });
+    var rowGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 150;
+    if (!(rowGap > 30)) rowGap = 150;
+
+    function nameWordsIn(top, bottom, anchor){
+      var nomeX = colX("nome", anchor.cy), horaX = colX("hora", anchor.cy);
+      var xMin, xMax;
+      if (nomeX !== null){
+        xMin = nomeX - 45;
+        xMax = horaX !== null ? horaX - 15 : nomeX + 340;
+      } else {
+        xMin = anchor.word.x1 - 15;
+        xMax = anchor.word.x1 + Math.max(220, (anchor.word.x1 - anchor.word.x0) * 1.1);
+      }
+      var found = words.filter(function(w){
+        if (w.y0 < top || w.y0 >= bottom) return false;
+        if (w.x0 < xMin || w.x0 >= xMax) return false;
+        var letters = (w.t.match(/[A-Za-zÀ-ÿ]/g) || []).length;
+        if (letters < 2 || letters / w.t.length < 0.65) return false;
+        if (HEADER_WORDS[normalize(w.t).replace(/[^a-z]/g, "")]) return false;
+        return true;
+      }).sort(function(a, b){ return a.y0 - b.y0 || a.x0 - b.x0; });
+      /* tira duplicada da mesma palavra na mesma posição */
+      var out = [];
+      found.forEach(function(w){
+        var dup = out.some(function(o){
+          return Math.abs(o.y0 - w.y0) < 10 && Math.abs(o.x0 - w.x0) < 24;
+        });
+        if (!dup && out.length < 8) out.push(w);
+      });
+      return out.map(function(w){
+        return w.t.replace(/^[^A-Za-zÀ-ÿ']+|[^A-Za-zÀ-ÿ']+$/g, "");
+      }).filter(function(w){ return w.length >= 2; });
+    }
+    function rowText(top, bottom){
+      return words.filter(function(w){ return w.y0 >= top && w.y0 < bottom; })
+        .sort(function(a, b){ return a.y0 - b.y0 || a.x0 - b.x0; })
+        .map(function(w){ return w.t; }).join(" ").slice(0, 160);
+    }
+    function phoneIn(top, bottom, anchor){
+      var nascX = colX("nasc", anchor.cy), telX = colX("tel", anchor.cy);
+      var xMin = telX !== null ? telX - 70 :
+        (nascX !== null ? nascX + 120 : anchor.word.x1 + 320);
+      var candidates = [];
+      words.forEach(function(w){
+        if (w.y0 < top || w.y0 >= bottom || w.x0 < xMin) return;
+        if (/[\/:]/.test(w.t)) return;
+        var compact = w.t.replace(/[\s.\-()]/g, "");
+        if (/[A-Za-z]/.test(compact)) return; /* telefone com letra é chute */
+        var d = digits(compact);
+        if (d.length >= 8 && d.length <= 11 && phoneValid(d)){
+          candidates.push({ d:d, x:w.x0, score:d.length === 11 ? 3 : d.length === 10 ? 2 : d.length === 9 ? 1 : 0 });
+        }
+      });
+      /* DDD separado do número: "(79)" + "99999-0000" */
+      words.forEach(function(w){
+        if (w.y0 < top || w.y0 >= bottom || w.x0 < xMin) return;
+        var ddd = w.t.match(/^\(?(\d{2})\)?$/);
+        if (!ddd) return;
+        words.forEach(function(w2){
+          if (Math.abs(w2.y0 - w.y0) > 16 || w2.x0 <= w.x0 || w2.x0 - w.x1 > 90) return;
+          var d2 = digits(w2.t);
+          if ((d2.length === 9 || d2.length === 8) && phoneValid(ddd[1] + d2)){
+            candidates.push({ d:ddd[1] + d2, x:w.x0, score:3 });
+          }
+        });
+      });
+      candidates.sort(function(a, b){ return b.score - a.score || a.x - b.x; });
+      return candidates.length ? candidates[0].d : "";
+    }
+    function timeIn(top, bottom, anchor){
+      var horaX = colX("hora", anchor.cy), idadeX = colX("idade", anchor.cy);
+      var found = [];
+      words.forEach(function(w){
+        if (w.y0 < top || w.y0 >= anchor.cy + rowGap * 0.45) return;
+        var m = w.t.match(/^([01]?\d|2[0-3])[:h]([0-5]\d)/);
+        if (!m) return;
+        var inBand = horaX === null || (w.x0 >= horaX - 80 &&
+          (idadeX === null || w.x0 < idadeX + 40));
+        found.push({ time:pad(+m[1]) + ":" + m[2], x:w.x0, inBand:inBand });
+      });
+      found.sort(function(a, b){
+        return (b.inBand - a.inBand) || a.x - b.x;
+      });
+      return found.length ? found[0].time : "";
+    }
+    function originIn(top, bottom, anchor){
+      var origemX = colX("origem", anchor.cy), chegadaX = colX("chegada", anchor.cy);
+      if (origemX === null) return "";
+      var xMax = chegadaX !== null ? chegadaX - 15 : origemX + 320;
+      var found = words.filter(function(w){
+        if (w.y0 < top || w.y0 >= bottom) return false;
+        if (w.x0 < origemX - 35 || w.x0 >= xMax) return false;
+        var letters = (w.t.match(/[A-Za-zÀ-ÿ]/g) || []).length;
+        return letters >= 3 && w.c >= 30 &&
+          !HEADER_WORDS[normalize(w.t).replace(/[^a-z]/g, "")];
+      }).sort(function(a, b){ return a.y0 - b.y0 || a.x0 - b.x0; });
+      var parts = found.slice(0, 4).map(function(w){
+        return (w.t.split("/")[0].match(/[A-Za-zÀ-ÿ']+/g) || []).join(" ");
+      }).filter(Boolean);
+      return titleCaseName(parts.join(" "));
+    }
+
+    var people = [], unrecognized = [];
+    function addPerson(anchor, top, bottom, susInfo){
+      var nameWords = nameWordsIn(top, bottom, anchor);
+      var person = {
+        name: titleCaseName(nameWords.join(" ")),
+        sus: susInfo ? susInfo.sus : "",
+        susIncomplete: susInfo ? !susInfo.complete : true,
+        phone: phoneIn(top, bottom, anchor),
+        origin: originIn(top, bottom, anchor),
+        scheduled: timeIn(top, bottom, anchor)
+      };
+      if (looksLikePerson(person)){
+        people.push(person);
+        if (person.susIncomplete){
+          unrecognized.push("Confira o cartão SUS de " + person.name +
+            " — a foto leu " + (susInfo ? susInfo.digitCount : 0) +
+            " número(s), o cartão tem 15.");
+        }
+        if (nameWords.length === 1){
+          unrecognized.push("Confira o nome de " + person.name +
+            " — na foto só consegui ler uma palavra do nome.");
+        }
+      } else {
+        unrecognized.push(rowText(top, bottom));
+      }
+      return person;
+    }
+    function ghostRow(slotCy){
+      var slotTop = slotCy - rowGap * 0.38, slotBottom = slotCy + rowGap * 0.62;
+      var ghost = { word:anchors[0].word, cy:slotCy };
+      var ghostName = nameWordsIn(slotTop, slotBottom, ghost);
+      if (!ghostName.length) return;
+      /* sinal de linha da tabela: telefone, horário ou número à esquerda
+         do nome (sequência/cartão ilegível) na mesma faixa */
+      var nomeX = colX("nome", slotCy);
+      var rowSignal = words.some(function(w){
+        return w.y0 >= slotTop && w.y0 < slotBottom &&
+          (nomeX === null || w.x0 < nomeX - 20) && digits(w.t).length >= 2;
+      });
+      if (phoneIn(slotTop, slotBottom, ghost) || timeIn(slotTop, slotBottom, ghost) ||
+          (rowSignal && ghostName.length >= 2)){
+        addPerson(ghost, slotTop, slotBottom, null);
+      } else if (ghostName.length >= 2){
+        unrecognized.push(rowText(slotTop, slotBottom));
+      }
+    }
+    /* primeira/última linha da tabela com o cartão ilegível na foto */
+    if (headerY !== null && anchors[0].cy - headerY > rowGap * 1.7){
+      ghostRow(anchors[0].cy - rowGap);
+    }
+    anchors.forEach(function(anchor, idx){
+      var top = anchor.cy - rowGap * 0.38;
+      if (idx === 0 && headerY !== null) top = Math.max(top, headerY + 12);
+      var bottom = idx + 1 < anchors.length ?
+        anchors[idx + 1].cy - rowGap * 0.38 : anchor.cy + rowGap * 0.62;
+      addPerson(anchor, top, bottom, anchor);
+      /* vão maior que uma linha entre dois cartões: pode haver pessoa
+         cujo cartão a foto não leu — procura nome/telefone/horário no vão */
+      if (idx + 1 < anchors.length){
+        var gap = anchors[idx + 1].cy - anchor.cy;
+        var missing = Math.round(gap / rowGap) - 1;
+        for (var k = 1; k <= missing; k++) ghostRow(anchor.cy + rowGap * k);
+      }
+    });
+    ghostRow(anchors[anchors.length - 1].cy + rowGap);
+    return { people:people, unrecognized:unrecognized, anchors:anchors.length };
+  }
+
+  /* Texto da foto -> pessoas (quando as posições não ajudam): cada cartão
+     SUS ancora uma pessoa, o nome vem logo depois dele e as linhas
+     seguintes só com letras completam o nome quebrado. */
+  function parseOcrText(rawText){
+    var lines = String(rawText || "").split(/\r?\n/);
+    var people = [], unrecognized = [], usedLine = {};
+    lines.forEach(function(raw, idx){
+      var line = cleanText(raw);
+      if (!line || isGarbageLine(line)) { usedLine[idx] = true; return; }
+      var susHit = findSusInText(line);
+      if (!susHit) return;
+      usedLine[idx] = true;
+      var after = line.slice(susHit.end);
+      var nameWords = cleanNameWords(after.split(/\d/)[0], 7);
+      if (!nameWords.length){
+        nameWords = cleanNameWords(line.slice(0, susHit.start).replace(/\d+/g, " "), 7);
+      }
+      /* continuação do nome nas linhas seguintes */
+      for (var j = idx + 1; j < lines.length && j <= idx + 3 && nameWords.length < 7; j++){
+        var cont = cleanText(lines[j]);
+        if (!cont || findSusInText(cont)) break;
+        if (/\d/.test(cont) || cont.indexOf(":") !== -1 || isGarbageLine(cont)) continue;
+        var contWords = cleanNameWords(cont, 4);
+        if (!contWords.length || contWords.length > 3) continue;
+        nameWords = nameWords.concat(contWords);
+        usedLine[j] = true;
+      }
+      var person = {
+        name: titleCaseName(nameWords.join(" ")),
+        sus: susHit.info.sus,
+        susIncomplete: !susHit.info.complete,
+        phone: findPhoneInText(line.replace(susHit.raw, " ")),
+        origin: "",
+        scheduled: findTimeInText(line)
+      };
+      if (looksLikePerson(person)){
+        people.push(person);
+        if (person.susIncomplete){
+          unrecognized.push("Confira o cartão SUS de " + person.name +
+            " — a foto leu " + susHit.info.digitCount + " número(s), o cartão tem 15.");
+        }
+      } else {
+        unrecognized.push(line.slice(0, 160));
+      }
+    });
+    lines.forEach(function(raw, idx){
+      if (usedLine[idx]) return;
+      var line = cleanText(raw);
+      if (!line || isGarbageLine(line)) return;
+      var p = parseLine(line);
+      if (looksLikePerson(p) && digits(p.phone).length >= 8){ people.push(p); return; }
+      if (/[A-Za-zÀ-ÿ]{3,}/.test(line) || digits(line).length >= 8){
+        unrecognized.push(line.slice(0, 160));
+      }
+    });
+    return { people:people, unrecognized:unrecognized };
+  }
+  function parseOcrResult(words, text){
+    var geometric = words && words.length ? parseOcrWords(words) : null;
+    var textual = parseOcrText(text);
+    if (geometric && geometric.anchors >= 3) return geometric;
+    if (geometric && geometric.people.length >= textual.people.length) return geometric;
+    return textual;
+  }
+
+  /* ---------------- importação: prévia e confirmação ----------------
+     A prévia mostra QUANTAS pessoas foram encontradas (todas, sem limite),
+     a lista inteira para conferir, e as linhas que não foram reconhecidas
+     para conferência manual — nada é descartado em silêncio e nada entra
+     na lista do dia sem a confirmação dela. */
+  function prepareImport(people, meta, source, unrecognized, feedbackId){
+    unrecognized = (unrecognized || []).filter(Boolean);
+    if (!people.length && !unrecognized.length){
       showFeedback(feedbackId,
         "Não encontrei nenhuma pessoa válida. Confira se o arquivo é o PDF da agenda do dia (Consulta de Agenda) " +
         "ou um CSV/TXT com nome e cartão SUS, uma pessoa por linha.", true);
       return;
     }
-    if (people.length > MAX_IMPORT){
-      showFeedback(feedbackId,
-        "Encontrei " + people.length + " registros — isso é muito mais do que uma agenda do dia, " +
-        "então não adicionei nada. Confira se o arquivo é mesmo a lista de um único dia.", true);
-      return;
-    }
     var knownSus = {}, knownName = {};
     patients.forEach(function(p){
-      if (p.sus) knownSus[digits(p.sus)] = true;
+      if (digits(p.sus).length === 15) knownSus[digits(p.sus)] = true;
       knownName[normalize(p.name)] = true;
     });
     var fresh = [], duplicates = 0;
     people.forEach(function(p){
       var sus = digits(p.sus);
-      if ((sus && knownSus[sus]) || (!sus && knownName[normalize(p.name)])){ duplicates++; return; }
-      if (sus) knownSus[sus] = true;
+      if ((sus.length === 15 && knownSus[sus]) ||
+          (sus.length !== 15 && knownName[normalize(p.name)])){ duplicates++; return; }
+      if (sus.length === 15) knownSus[sus] = true;
       knownName[normalize(p.name)] = true;
       fresh.push(p);
     });
-    if (!fresh.length){
+    if (!fresh.length && !unrecognized.length){
       showFeedback(feedbackId,
         "As " + people.length + " pessoa(s) encontradas já estão na lista do dia — nada foi duplicado.");
       return;
     }
-    pendingImport = { people:fresh, meta:meta || {}, source:source,
-      skipped:skipped || 0, duplicates:duplicates, feedbackId:feedbackId };
+    pendingImport = { people:fresh, found:people.length, meta:meta || {}, source:source,
+      unrecognized:unrecognized, duplicates:duplicates, feedbackId:feedbackId };
     renderPreview();
     hideFeedback(feedbackId);
     $("previewCard").scrollIntoView({ behavior:"smooth", block:"start" });
@@ -1577,9 +2168,9 @@
     var imp = pendingImport;
     if (!imp){ $("previewCard").hidden = true; return; }
     $("previewCard").hidden = false;
-    $("previewCount").textContent = imp.people.length;
+    $("previewCount").textContent = imp.found;
     $("previewCountLabel").textContent =
-      (imp.people.length === 1 ? "pessoa encontrada" : "pessoas encontradas") + " — " + imp.source;
+      (imp.found === 1 ? "pessoa encontrada" : "pessoas encontradas") + " — " + imp.source;
     var metaLines = [];
     if (imp.meta.date){
       var p = imp.meta.date.split("-");
@@ -1589,20 +2180,42 @@
     if (imp.meta.procedure) metaLines.push("Procedimento: <b>" + esc(imp.meta.procedure) + "</b>");
     if (imp.meta.place) metaLines.push("Local: <b>" + esc(imp.meta.place) + "</b>");
     if (imp.meta.ocr) metaLines.push("<b>Leitura por foto (OCR), feita neste aparelho:</b> confira nome, cartão SUS e telefone de cada pessoa — a foto pode trocar letras e números parecidos. Se algo estiver errado, cancele e use outra opção (colar as linhas ou adicionar manualmente).");
-    if (imp.meta.truncatedPages) metaLines.push("O arquivo tinha " + imp.meta.truncatedPages + " páginas; li as 10 primeiras.");
     if (imp.duplicates) metaLines.push(imp.duplicates + " pessoa(s) já estavam na lista e não serão duplicadas.");
-    if (imp.skipped) metaLines.push(imp.skipped + " linha(s) do arquivo foram ignoradas por não parecerem pessoa (cabeçalho, rodapé etc.).");
-    metaLines.push("Confira a quantidade e os nomes. Só entra na lista do dia depois que você confirmar.");
+    var incomplete = imp.people.filter(function(p){ return p.susIncomplete; }).length;
+    if (incomplete) metaLines.push("<b>" + incomplete + " cartão(ões) SUS lido(s) incompleto(s)</b> — confira na lista de conferência aqui embaixo e corrija pela opção 4 se precisar.");
+    if (imp.people.length){
+      metaLines.push("Confira a quantidade e os nomes — a lista abaixo mostra <b>todas</b> as " +
+        imp.people.length + " pessoa(s) que vão entrar. Só entram na lista do dia depois que você confirmar.");
+    } else if (imp.found){
+      metaLines.push("Todas as pessoas encontradas já estão na lista do dia.");
+    } else {
+      metaLines.push("Não consegui reconhecer nenhuma pessoa, mas as linhas abaixo foram lidas — confira e adicione quem faltar pela opção 4 (manual).");
+    }
     $("previewMeta").innerHTML = metaLines.join("<br>");
-    var shown = imp.people.slice(0, 60);
-    $("previewList").innerHTML = shown.map(function(p){
+    $("previewList").innerHTML = imp.people.map(function(p){
       return "<li><div class=\"who\"><b>" + esc(p.name) + "</b><span>" +
-        [p.sus ? "Cartão SUS " + maskSus(p.sus) : "", p.origin, p.phone].filter(Boolean).map(esc).join(" · ") +
+        [p.sus ? "Cartão SUS " + maskSus(p.sus) + (p.susIncomplete ? " (incompleto)" : "") : "Sem cartão SUS legível",
+         p.origin, p.phone].filter(Boolean).map(esc).join(" · ") +
         "</span></div>" + (p.scheduled ? '<span class="when">' + esc(p.scheduled) + "</span>" : "") + "</li>";
-    }).join("") + (imp.people.length > shown.length
-      ? '<li><span style="color:var(--muted)">… e mais ' + (imp.people.length - shown.length) + " pessoa(s).</span></li>" : "");
-    $("confirmImport").textContent = "Adicionar " + imp.people.length +
-      (imp.people.length === 1 ? " pessoa" : " pessoas") + " à lista do dia";
+    }).join("");
+    var confBox = $("previewUnrecognized");
+    if (imp.unrecognized.length){
+      confBox.hidden = false;
+      $("previewUnrecognizedTitle").textContent =
+        "Confira manualmente (" + imp.unrecognized.length + ")";
+      $("previewUnrecognizedList").innerHTML = imp.unrecognized.map(function(line){
+        return "<li>" + esc(line) + "</li>";
+      }).join("");
+    } else {
+      confBox.hidden = true;
+      $("previewUnrecognizedList").innerHTML = "";
+    }
+    $("confirmImport").disabled = !imp.people.length;
+    $("confirmImport").textContent = imp.people.length ?
+      "Adicionar " + imp.people.length +
+        (imp.people.length === 1 ? " pessoa" : " pessoas") + " à lista do dia" :
+      "Nenhuma pessoa para adicionar";
+    $("cancelImport").textContent = imp.people.length ? "Cancelar" : "Fechar";
   }
   $("confirmImport").addEventListener("click", function(){
     if (!pendingImport) return;
@@ -1655,7 +2268,7 @@
       return;
     }
     var r = parseTextToPeople(text);
-    prepareImport(r.people, {}, "lista colada", r.skipped, "importFeedback");
+    prepareImport(r.people, {}, "lista colada", r.unrecognized, "importFeedback");
   });
 
   /* Opções 1 e 2: o mesmo caminho de leitura. PDF com texto é lido como
@@ -1679,14 +2292,14 @@
   }
   function finishOcrImport(r, source){
     setImportBusy(false);
-    if (!r.people.length){
+    if (!r.people.length && !(r.unrecognized && r.unrecognized.length)){
       showFeedback("fileFeedback",
         "Li a imagem, mas não encontrei a tabela da agenda (cartão SUS e nome das pessoas). " +
         "Confira se a foto mostra a Consulta de Agenda inteira e nítida. Se não der, use a opção 1 " +
         "(PDF direto do sistema), a 3 (colar as linhas) ou a 4 (adicionar manualmente).", true);
       return;
     }
-    prepareImport(r.people, r.meta, source, r.skipped || 0, "fileFeedback");
+    prepareImport(r.people, r.meta, source, r.unrecognized || [], "fileFeedback");
   }
   function handleAgendaFile(file, mode){
     if (!file || importBusy) return;
@@ -1714,7 +2327,7 @@
         parseAgendaPdf(buf).then(function(r){
           if (r.people.length){
             setImportBusy(false);
-            prepareImport(r.people, r.meta, "PDF da agenda", 0, "fileFeedback");
+            prepareImport(r.people, r.meta, "PDF da agenda", r.unrecognized || [], "fileFeedback");
             return null;
           }
           /* sem tabela em texto: é digitalização/foto — OCR automático */
@@ -1784,7 +2397,7 @@
         return;
       }
       var r = parseTextToPeople(text);
-      prepareImport(r.people, {}, "arquivo " + file.name, r.skipped, "fileFeedback");
+      prepareImport(r.people, {}, "arquivo " + file.name, r.unrecognized, "fileFeedback");
     };
     reader.readAsArrayBuffer(file);
   }
