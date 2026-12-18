@@ -132,6 +132,26 @@
   .field textarea{min-height:110px;resize:vertical;line-height:1.45}
   .field input:focus,.field textarea:focus{outline:3px solid var(--brand-soft);border-color:var(--gold)}
   .row-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+  /* ---------- opções para alimentar a lista ---------- */
+  .options{display:grid;gap:10px;margin-top:14px}
+  @media(min-width:700px){.options{grid-template-columns:1fr 1fr}}
+  .option{display:flex;gap:13px;align-items:flex-start;text-align:left;width:100%;min-height:88px;
+    padding:15px 16px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface2);color:var(--ink)}
+  .option:hover,.option:focus-visible{border-color:var(--gold);outline:3px solid var(--brand-soft)}
+  .option:disabled{opacity:.5;cursor:wait}
+  .option-num{flex:0 0 auto;width:38px;height:38px;border-radius:50%;background:var(--navy);
+    color:var(--gold-bright);border:1.5px solid var(--gold);display:flex;align-items:center;
+    justify-content:center;font-weight:900;font-size:1.15rem}
+  .option b{display:block;font-size:1.06rem;line-height:1.3;margin-bottom:3px}
+  .option small{display:block;color:var(--muted);font-size:.93rem;line-height:1.45}
+  .ocr-progress{margin-top:14px}
+  .ocr-progress[hidden]{display:none}
+  .ocr-progress .track{height:12px;border-radius:999px;background:var(--surface2);
+    border:1px solid var(--line);overflow:hidden}
+  .ocr-progress .fill{height:100%;width:0;background:linear-gradient(90deg,var(--gold),var(--gold-bright));
+    border-radius:999px;transition:width .3s}
+  .ocr-progress p{margin:8px 0 0;font-weight:700;line-height:1.45}
+  @media (prefers-reduced-motion: reduce){.ocr-progress .fill{transition:none}}
   .feedback{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--brand-soft);color:var(--ink);font-weight:600;display:none;line-height:1.45}
   .feedback.show{display:block}
   .feedback.err{background:var(--red-soft)}
@@ -346,13 +366,40 @@
   <!-- ============ LISTA ============ -->
   <section class="panel" id="panel-lista">
     <div class="card">
-      <h2>Abrir o arquivo da agenda do dia</h2>
-      <p class="hint">Abra o <b>PDF da agenda</b> tirado do sistema do SUS (Consulta de Agenda) — o aplicativo lê a tabela e reconhece nome, cartão SUS, telefone, hora agendada e origem de cada pessoa. Antes de adicionar, ele mostra <b>quantas pessoas encontrou</b> para você conferir. Também aceita arquivo CSV/TXT com uma pessoa por linha. Se a data da agenda ainda vai chegar, ao adicionar o aplicativo já abre a aba <b>Confirmação prévia</b>, para pedir a confirmação de comparecimento um dia antes.</p>
-      <div class="row-actions">
-        <label class="btn gold" for="fileInput" style="cursor:pointer">Abrir arquivo da agenda (PDF, CSV ou TXT)</label>
-        <input type="file" id="fileInput" accept=".pdf,.csv,.txt,.tsv,application/pdf,text/csv,text/plain" hidden>
+      <h2>Como você quer alimentar a lista?</h2>
+      <p class="hint">Escolha o jeito mais fácil para o arquivo que você tem em mãos. Nas opções de arquivo e de lista colada, o aplicativo mostra <b>quantas pessoas encontrou</b> para você conferir antes de adicionar — nada entra na lista sem a sua confirmação. Se a data da agenda ainda vai chegar, ao adicionar ele já abre a aba <b>Confirmação prévia</b>, para pedir a confirmação de comparecimento um dia antes.</p>
+      <div class="options">
+        <button type="button" class="option" data-open-input="fileInput">
+          <span class="option-num" aria-hidden="true">1</span>
+          <span><b>PDF direto do sistema do SUS</b>
+          <small>PDF da Consulta de Agenda exportado do sistema — é a leitura mais precisa. Também aceita CSV/TXT com uma pessoa por linha. Se o PDF for digitalizado, o aplicativo tenta a leitura por foto sozinho.</small></span>
+        </button>
+        <button type="button" class="option" data-open-input="scanInput">
+          <span class="option-num" aria-hidden="true">2</span>
+          <span><b>PDF digitalizado ou foto da agenda</b>
+          <small>Para PDF escaneado (foto dentro do PDF) ou foto da tela/papel: o aplicativo lê a imagem por OCR <b>neste aparelho</b> e mostra a prévia para conferir. Pode levar um minuto.</small></span>
+        </button>
+        <button type="button" class="option" data-goto-field="pasteBox">
+          <span class="option-num" aria-hidden="true">3</span>
+          <span><b>Colar as linhas da agenda</b>
+          <small>Copie as linhas da agenda e cole na caixa aqui embaixo, uma pessoa por linha.</small></span>
+        </button>
+        <button type="button" class="option" data-goto-field="fName">
+          <span class="option-num" aria-hidden="true">4</span>
+          <span><b>Adicionar manualmente</b>
+          <small>Digite nome, cartão SUS e telefone de uma pessoa por vez, no formulário aqui embaixo.</small></span>
+        </button>
+      </div>
+      <input type="file" id="fileInput" accept=".pdf,.csv,.txt,.tsv,application/pdf,text/csv,text/plain" hidden>
+      <input type="file" id="scanInput" accept=".pdf,image/*,application/pdf" hidden>
+      <div class="ocr-progress" id="ocrProgress" hidden>
+        <div class="track" role="progressbar" aria-label="Progresso da leitura por foto" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ocrBarTrack">
+          <div class="fill" id="ocrBarFill"></div>
+        </div>
+        <p id="ocrProgressText" role="status"></p>
       </div>
       <div class="feedback" id="fileFeedback" role="status"></div>
+      <p class="hint" style="margin:12px 0 0">Nas opções 1 e 2, o arquivo é lido <b>neste aparelho</b> — nenhum dado de paciente é enviado para servidor. Na primeira leitura por foto, o aplicativo baixa só a ferramenta de leitura (precisa de internet); a foto e os dados ficam aqui.</p>
     </div>
 
     <div class="card preview" id="previewCard" hidden>
@@ -366,8 +413,8 @@
       </div>
     </div>
 
-    <div class="card">
-      <h2>Ou colar a lista do dia</h2>
+    <div class="card" id="pasteCard">
+      <h2>Opção 3 — Colar as linhas da agenda</h2>
       <p class="hint">Cole as linhas da agenda, uma pessoa por linha, separando os dados com <code>;</code> ou tabulação. O aplicativo reconhece sozinho o cartão SUS (15 números), o telefone e o horário, e mostra a prévia para conferir antes de adicionar. Formato sugerido:<br>
       <code>Nome; Cartão SUS; Telefone; Origem; Hora agendada</code></p>
       <div class="field">
@@ -380,8 +427,9 @@
       <div class="feedback" id="importFeedback" role="status"></div>
     </div>
 
-    <div class="card">
-      <h2>Adicionar uma pessoa</h2>
+    <div class="card" id="manualCard">
+      <h2>Opção 4 — Adicionar manualmente, uma pessoa por vez</h2>
+      <p class="hint">Preencha nome, cartão SUS e telefone (WhatsApp) e toque em <b>Adicionar pessoa</b>. Repita para cada pessoa da agenda.</p>
       <form id="addForm">
         <div class="grid two">
           <div class="field"><label for="fName">Nome completo *</label><input id="fName" required autocomplete="off"></div>
@@ -950,7 +998,8 @@
     var box = $("patientList");
     if (!patients.length){
       box.innerHTML = '<div class="card empty"><strong>A lista do dia ainda está vazia</strong>' +
-        "Na aba <b>Alimentar a lista</b>, abra o PDF da agenda do dia. O aplicativo mostra quantas pessoas encontrou " +
+        "Na aba <b>Alimentar a lista</b>, escolha: PDF direto do sistema, PDF digitalizado ou foto da agenda, " +
+        "colar as linhas ou adicionar manualmente. O aplicativo mostra quantas pessoas encontrou " +
         "para você conferir antes de adicionar. Depois é só chamar pelo nome e confirmar quem entrou em atendimento.</div>";
       return;
     }
@@ -1164,7 +1213,7 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc =
       "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     return pdfjsLib.getDocument({ data:new Uint8Array(arrayBuffer) }).promise.then(function(doc){
-      var people = [], meta = {}, chain = Promise.resolve();
+      var people = [], meta = {}, chain = Promise.resolve(), textChars = 0;
       var pageNums = [];
       for (var i = 1; i <= doc.numPages; i++) pageNums.push(i);
       pageNums.forEach(function(num){
@@ -1176,6 +1225,7 @@
               return { str:cleanText(it.str), x:it.transform[4], y:it.transform[5] };
             });
           items.forEach(function(it){
+            textChars += it.str.length;
             var m;
             if ((m = it.str.match(/Data:\s*(\d{2})\/(\d{2})\/(\d{4})/))) meta.date = m[3] + "-" + m[2] + "-" + m[1];
             if ((m = it.str.match(/Profissional:\s*([^|]+)/))) meta.doctor = cleanText(m[1]);
@@ -1240,8 +1290,249 @@
           });
         });
       });
-      return chain.then(function(){ return { people:people, meta:meta }; });
+      /* doc e textChars voltam junto: se o PDF for digitalização (foto,
+         sem texto por dentro), a mesma abertura é reaproveitada para
+         desenhar a página e ler por OCR neste aparelho */
+      return chain.then(function(){ return { people:people, meta:meta, doc:doc, textChars:textChars }; });
     });
+  }
+
+  /* ---------------- importação: leitura por foto (OCR local) ----------------
+     PDF digitalizado (ex.: escaneado pelo celular) é só uma foto dentro do
+     PDF, sem texto — a leitura de tabela não encontra nada. Nesse caso, e
+     também para foto da agenda, a página/imagem é desenhada num canvas e
+     lida por OCR (Tesseract.js) rodando NESTE aparelho: nenhum dado de
+     paciente sai daqui. Só a ferramenta de leitura é baixada da internet
+     na primeira vez. O resultado passa pela mesma prévia de conferência. */
+  var ocrLibPromise = null, importBusy = false;
+  function loadOcrLib(){
+    if (window.Tesseract) return Promise.resolve();
+    if (ocrLibPromise) return ocrLibPromise;
+    ocrLibPromise = new Promise(function(resolve, reject){
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@4.1.1/dist/tesseract.min.js";
+      s.onload = function(){
+        if (window.Tesseract) resolve();
+        else reject(new Error("ocr-lib"));
+      };
+      s.onerror = function(){ ocrLibPromise = null; reject(new Error("ocr-lib")); };
+      document.head.appendChild(s);
+    });
+    return ocrLibPromise;
+  }
+  function setOcrProgress(pct, msg){
+    var box = $("ocrProgress");
+    box.hidden = false;
+    pct = Math.max(0, Math.min(100, Math.round(pct)));
+    $("ocrBarFill").style.width = pct + "%";
+    $("ocrBarTrack").setAttribute("aria-valuenow", pct);
+    if (msg) $("ocrProgressText").textContent = msg;
+  }
+  function hideOcrProgress(){ $("ocrProgress").hidden = true; }
+  function ocrLogger(pageNum, totalPages){
+    return function(m){
+      if (!m) return;
+      var where = totalPages > 1 ? " (página " + pageNum + " de " + totalPages + ")" : "";
+      if (m.status === "recognizing text"){
+        var pct = ((pageNum - 1) + (m.progress || 0)) / totalPages * 100;
+        setOcrProgress(pct, "Lendo a foto da agenda neste aparelho" + where + "… " +
+          Math.round((m.progress || 0) * 100) + "%");
+      } else if (m.status === "loading language traineddata"){
+        setOcrProgress(2, "Preparando o leitor de foto (baixando o dicionário em português, só na primeira vez)…");
+      } else if (/loading|initializing/.test(m.status || "")){
+        setOcrProgress(2, "Preparando o leitor de foto neste aparelho…");
+      }
+    };
+  }
+  function ocrCanvas(canvas, pageNum, totalPages){
+    return loadOcrLib().then(function(){
+      return Tesseract.recognize(canvas, "por", { logger: ocrLogger(pageNum, totalPages) });
+    }).then(function(result){
+      return (result && result.data && result.data.text) || "";
+    });
+  }
+  /* tons de cinza + contraste: ajuda o OCR em foto de tela/papel */
+  function prepareCanvasForOcr(canvas){
+    try {
+      var ctx = canvas.getContext("2d");
+      var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      var d = img.data, i, gray, sum = 0, count = d.length / 4;
+      for (i = 0; i < d.length; i += 4){
+        gray = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+        d[i] = d[i+1] = d[i+2] = gray;
+        sum += gray;
+      }
+      var invert = (sum / count) < 110; /* foto escura: inverte para fundo claro */
+      for (i = 0; i < d.length; i += 4){
+        gray = invert ? 255 - d[i] : d[i];
+        gray = Math.max(0, Math.min(255, (gray - 128) * 1.18 + 128));
+        d[i] = d[i+1] = d[i+2] = gray;
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch (e) { /* sem preparo, o OCR tenta do jeito que está */ }
+    return canvas;
+  }
+  function renderPdfPageCanvas(page){
+    var base = page.getViewport({ scale:1 });
+    var scale = 2400 / base.width;
+    if (base.height * scale > 3400) scale = 3400 / base.height;
+    if (scale > 4) scale = 4;
+    var viewport = page.getViewport({ scale:scale });
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return page.render({ canvasContext:ctx, viewport:viewport }).promise.then(function(){
+      return prepareCanvasForOcr(canvas);
+    });
+  }
+  function ocrPdfDocument(doc){
+    var total = Math.min(doc.numPages, 10), texts = [], chain = Promise.resolve();
+    for (var n = 1; n <= total; n++){
+      (function(num){
+        chain = chain.then(function(){ return doc.getPage(num); })
+          .then(renderPdfPageCanvas)
+          .then(function(canvas){ return ocrCanvas(canvas, num, total); })
+          .then(function(text){ texts.push(text); });
+      })(n);
+    }
+    return chain.then(function(){
+      var r = parseOcrText(texts.join("\n"));
+      if (doc.numPages > total) r.meta.truncatedPages = doc.numPages;
+      return r;
+    });
+  }
+  function ocrImageFile(file){
+    return new Promise(function(resolve, reject){
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function(){
+        try {
+          var scale = Math.min(2400 / img.naturalWidth, 3400 / img.naturalHeight);
+          if (img.naturalWidth < 1600) scale = Math.min(1600 / img.naturalWidth, 2.5);
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.naturalWidth * scale);
+          canvas.height = Math.round(img.naturalHeight * scale);
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(prepareCanvasForOcr(canvas));
+        } catch (e){ URL.revokeObjectURL(url); reject(e); }
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("image")); };
+      img.src = url;
+    }).then(function(canvas){
+      return ocrCanvas(canvas, 1, 1);
+    }).then(function(text){
+      return parseOcrText(text);
+    });
+  }
+
+  /* Texto lido da foto -> pessoas. Cada cartão SUS (15 números) ancora uma
+     pessoa, como na tabela do PDF: o nome vem logo depois dele, e telefone
+     e hora são procurados no trecho até o próximo cartão. Letras que o OCR
+     costuma confundir com números (O por 0, l por 1…) são corrigidas só
+     dentro de sequências quase só de números. */
+  var OCR_STOPWORDS = { nome:1, cartao:1, sus:1, telefone:1, origem:1, idade:1,
+    nascimento:1, hora:1, agendada:1, chegada:1, tipo:1, procedimento:1,
+    proced:1, familia:1, consulta:1, agenda:1, seq:1, executante:1,
+    profissional:1, data:1, impresso:1, pagina:1, ecocardiograma:1,
+    ecocardiografia:1, transtoracico:1, atendimento:1, retorno:1 };
+  function titleCaseName(name){
+    if (name !== name.toUpperCase()) return name;
+    return name.toLowerCase().replace(/(^|\s)([a-zà-ÿ])/g, function(m, sp, ch){
+      return sp + ch.toUpperCase();
+    }).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, function(m){ return m.toLowerCase(); });
+  }
+  function parseOcrText(rawText){
+    var text = String(rawText || "");
+    var meta = { ocr:true }, m;
+    if ((m = text.match(/data[:\s]*(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/i))){
+      var dd = +m[1], mm = +m[2], yyyy = +m[3];
+      if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12 && yyyy >= 2020 && yyyy <= 2035){
+        meta.date = yyyy + "-" + pad(mm) + "-" + pad(dd);
+      }
+    }
+    function metaValue(re){
+      var mm = text.match(re);
+      if (!mm) return "";
+      return cleanText(mm[1].split(/executante:|profissional:|procedimento:|data:/i)[0]).slice(0, 60);
+    }
+    meta.doctor = metaValue(/profissional[:\s]+([^\n|]+)/i) || undefined;
+    meta.procedure = metaValue(/procedimento[:\s]+([^\n|]+)/i) || undefined;
+    meta.place = metaValue(/executante[:\s]+([^\n|]+)/i) || undefined;
+
+    text = text.replace(/[A-Za-z0-9|]+/g, function(tok){
+      if (tok.length >= 7 && /^[0-9OoQlI|ZSB]+$/.test(tok) &&
+          (tok.match(/\d/g) || []).length >= tok.length * 0.6){
+        return tok.replace(/[OoQ]/g, "0").replace(/[lI|]/g, "1")
+          .replace(/Z/g, "2").replace(/S/g, "5").replace(/B/g, "8");
+      }
+      return tok;
+    });
+    /* cartão SUS escrito em grupos de 3 vira 15 números seguidos */
+    text = text.replace(/\b\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{3}[ .-]\d{3}\b/g,
+      function(g){ return digits(g); });
+
+    var anchors = [], re = /\d{14,16}/g;
+    while ((m = re.exec(text))){
+      var before = text.charAt(m.index - 1), after = text.charAt(m.index + m[0].length);
+      if (/\d/.test(before) || /\d/.test(after)) continue; /* parte de número maior */
+      anchors.push({ sus: m[0].length === 15 ? m[0] : "", start:m.index, end:m.index + m[0].length });
+    }
+
+    var people = [], skipped = 0;
+    anchors.forEach(function(anchor, idx){
+      var segEnd = idx + 1 < anchors.length ? anchors[idx+1].start : Math.min(text.length, anchor.end + 700);
+      var seg = text.slice(anchor.end, segEnd);
+      /* nome: palavras logo depois do cartão, até o primeiro número
+         (idade, nascimento…) ou palavra de cabeçalho/coluna */
+      var prefix = (seg.match(/^[^0-9]{0,160}/) || [""])[0];
+      var words = prefix.match(/[A-Za-zÀ-ÿ']+/g) || [], nameWords = [];
+      for (var i = 0; i < words.length && nameWords.length < 7; i++){
+        if (OCR_STOPWORDS[normalize(words[i])]){
+          if (nameWords.length >= 2) break;
+          continue;
+        }
+        nameWords.push(words[i]);
+      }
+      /* datas de nascimento saem antes de procurar telefone, para o ano
+         não virar um DDD inventado colado no número */
+      var segClean = seg.replace(/\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/g, " ");
+      var timeM = segClean.match(/\b([01]?\d|2[0-3])[:h]([0-5]\d)\b/);
+      var phoneM = segClean.match(/\(\d{2}\)\s?9\d{4}[ .-]?\d{4}/) ||
+                   segClean.match(/\b\d{2}[ .-]9\d{4}[ .-]?\d{4}\b/) ||
+                   segClean.match(/\b\d{11}\b/) ||
+                   segClean.match(/\b9\d{4}[ .-]?\d{4}\b/) ||
+                   segClean.match(/\b\d{2}[ .-]\d{4}[ .-]?\d{4}\b/) ||
+                   segClean.match(/\b\d{10}\b/) ||
+                   segClean.match(/\b\d{4}[ .-]\d{4}\b/);
+      var phone = phoneM ? digits(phoneM[0]) : "";
+      if (phone && !phoneValid(phone)) phone = "";
+      var person = {
+        name: titleCaseName(cleanText(nameWords.join(" "))),
+        sus: anchor.sus,
+        phone: phone,
+        origin: "",
+        scheduled: timeM ? pad(+timeM[1]) + ":" + timeM[2] : ""
+      };
+      if (looksLikePerson(person)) people.push(person); else skipped++;
+    });
+
+    if (!people.length){
+      /* sem cartão SUS legível, só aceita linha com telefone — foto
+         borrada não pode virar "pessoa" com nome inventado */
+      var fallback = parseTextToPeople(text);
+      people = fallback.people.filter(function(p){
+        return digits(p.sus).length === 15 || digits(p.phone).length >= 8;
+      });
+      skipped += fallback.skipped;
+    }
+    return { people:people, meta:meta, skipped:skipped };
   }
 
   /* ---------------- importação: prévia e confirmação ---------------- */
@@ -1297,6 +1588,8 @@
     if (imp.meta.doctor) metaLines.push("Profissional: <b>" + esc(imp.meta.doctor) + "</b>");
     if (imp.meta.procedure) metaLines.push("Procedimento: <b>" + esc(imp.meta.procedure) + "</b>");
     if (imp.meta.place) metaLines.push("Local: <b>" + esc(imp.meta.place) + "</b>");
+    if (imp.meta.ocr) metaLines.push("<b>Leitura por foto (OCR), feita neste aparelho:</b> confira nome, cartão SUS e telefone de cada pessoa — a foto pode trocar letras e números parecidos. Se algo estiver errado, cancele e use outra opção (colar as linhas ou adicionar manualmente).");
+    if (imp.meta.truncatedPages) metaLines.push("O arquivo tinha " + imp.meta.truncatedPages + " páginas; li as 10 primeiras.");
     if (imp.duplicates) metaLines.push(imp.duplicates + " pessoa(s) já estavam na lista e não serão duplicadas.");
     if (imp.skipped) metaLines.push(imp.skipped + " linha(s) do arquivo foram ignoradas por não parecerem pessoa (cabeçalho, rodapé etc.).");
     metaLines.push("Confira a quantidade e os nomes. Só entra na lista do dia depois que você confirmar.");
@@ -1365,56 +1658,157 @@
     prepareImport(r.people, {}, "lista colada", r.skipped, "importFeedback");
   });
 
-  $("fileInput").addEventListener("change", function(ev){
-    var file = ev.target.files && ev.target.files[0];
-    ev.target.value = "";
-    if (!file) return;
+  /* Opções 1 e 2: o mesmo caminho de leitura. PDF com texto é lido como
+     tabela; PDF sem texto (digitalização/foto) e foto da agenda caem
+     automaticamente para a leitura por OCR neste aparelho. */
+  function setImportBusy(busy){
+    importBusy = busy;
+    Array.prototype.forEach.call(document.querySelectorAll(".option"), function(b){
+      b.disabled = busy;
+    });
+    if (!busy) hideOcrProgress();
+  }
+  function ocrErrorMessage(err){
+    if (err && err.message === "ocr-lib"){
+      return "Não consegui baixar a ferramenta de leitura por foto. Ela só é baixada na primeira vez e precisa de internet — " +
+        "a foto e os dados dos pacientes ficam neste aparelho. Conecte à internet e tente de novo, ou use a opção 1 " +
+        "(PDF direto do sistema), a 3 (colar as linhas) ou a 4 (adicionar manualmente).";
+    }
+    return "Não consegui ler essa foto/PDF digitalizado. Tente uma foto mais nítida, reta e com a tabela inteira aparecendo, " +
+      "ou use a opção 1 (PDF direto do sistema), a 3 (colar as linhas) ou a 4 (adicionar manualmente).";
+  }
+  function finishOcrImport(r, source){
+    setImportBusy(false);
+    if (!r.people.length){
+      showFeedback("fileFeedback",
+        "Li a imagem, mas não encontrei a tabela da agenda (cartão SUS e nome das pessoas). " +
+        "Confira se a foto mostra a Consulta de Agenda inteira e nítida. Se não der, use a opção 1 " +
+        "(PDF direto do sistema), a 3 (colar as linhas) ou a 4 (adicionar manualmente).", true);
+      return;
+    }
+    prepareImport(r.people, r.meta, source, r.skipped || 0, "fileFeedback");
+  }
+  function handleAgendaFile(file, mode){
+    if (!file || importBusy) return;
     hideFeedback("fileFeedback");
+    setImportBusy(true);
     var reader = new FileReader();
     reader.onerror = function(){
+      setImportBusy(false);
       showFeedback("fileFeedback", "Não consegui ler esse arquivo. Tente de novo.", true);
     };
     reader.onload = function(){
       var buf = reader.result;
+      var bytes = new Uint8Array(buf.slice(0, 12));
       var head = "";
-      var bytes = new Uint8Array(buf.slice(0, 8));
       for (var i = 0; i < bytes.length; i++) head += String.fromCharCode(bytes[i]);
-      if (head.indexOf("%PDF-") === 0){
-        showFeedback("fileFeedback", "Lendo o PDF da agenda…");
+      var isPdf = head.indexOf("%PDF-") === 0;
+      var isImage = (bytes[0] === 0x89 && bytes[1] === 0x50) || /* PNG */
+        (bytes[0] === 0xFF && bytes[1] === 0xD8) ||              /* JPEG */
+        head.indexOf("GIF8") === 0 || head.indexOf("BM") === 0 ||
+        (head.indexOf("RIFF") === 0 && head.indexOf("WEBP") === 8) ||
+        /^image\//.test(file.type || "");
+
+      if (isPdf){
+        showFeedback("fileFeedback", "Lendo o PDF da agenda neste aparelho…");
         parseAgendaPdf(buf).then(function(r){
-          if (!r.people.length){
-            showFeedback("fileFeedback",
-              "Li o PDF, mas não encontrei a tabela da agenda (Seq, Cartão SUS, Nome…). " +
-              "Confira se é o arquivo da Consulta de Agenda do sistema.", true);
-            return;
+          if (r.people.length){
+            setImportBusy(false);
+            prepareImport(r.people, r.meta, "PDF da agenda", 0, "fileFeedback");
+            return null;
           }
-          prepareImport(r.people, r.meta, "PDF da agenda", 0, "fileFeedback");
+          /* sem tabela em texto: é digitalização/foto — OCR automático */
+          showFeedback("fileFeedback",
+            "Esse PDF não tem texto por dentro (é uma digitalização/foto da agenda). " +
+            "Vou ler a imagem por OCR neste aparelho — pode levar um minuto, não feche a página.");
+          setOcrProgress(1, "Preparando a leitura por foto…");
+          return ocrPdfDocument(r.doc).then(function(ocr){
+            /* dados do cabeçalho já lidos em texto, se houver, têm prioridade */
+            ["date","doctor","procedure","place"].forEach(function(k){
+              if (r.meta[k]) ocr.meta[k] = r.meta[k];
+            });
+            finishOcrImport(ocr, "PDF digitalizado lido por foto (OCR)");
+          });
         }).catch(function(err){
-          showFeedback("fileFeedback", err && err.message ? err.message :
-            "Não consegui ler esse PDF. Confira se o arquivo não está protegido por senha.", true);
+          setImportBusy(false);
+          if (err && err.message === "ocr-lib"){
+            showFeedback("fileFeedback", ocrErrorMessage(err), true);
+          } else if (err && /leitor de PDF/.test(err.message || "")){
+            showFeedback("fileFeedback", err.message, true);
+          } else {
+            showFeedback("fileFeedback",
+              "Não consegui ler esse PDF. Confira se o arquivo não está protegido por senha. " +
+              "Se for uma foto da agenda, tente a opção 2; ou cole as linhas (opção 3) / adicione manualmente (opção 4).", true);
+          }
         });
         return;
       }
-      if (head.indexOf("PK\u0003\u0004") === 0 || /\.(xlsx|xls|docx|zip|png|jpe?g)$/i.test(file.name)){
+
+      if (isImage){
+        showFeedback("fileFeedback",
+          "Lendo a foto da agenda por OCR neste aparelho — pode levar um minuto, não feche a página.");
+        setOcrProgress(1, "Preparando a leitura por foto…");
+        ocrImageFile(file).then(function(r){
+          finishOcrImport(r, "foto da agenda lida por OCR");
+        }).catch(function(err){
+          setImportBusy(false);
+          showFeedback("fileFeedback", ocrErrorMessage(err), true);
+        });
+        return;
+      }
+
+      if (mode === "scan"){
+        setImportBusy(false);
+        showFeedback("fileFeedback",
+          "Esse arquivo não é PDF digitalizado nem foto. Na opção 2, escolha o PDF escaneado ou a foto da agenda; " +
+          "arquivo de texto/CSV entra pela opção 1.", true);
+        return;
+      }
+      if (head.indexOf("PK\u0003\u0004") === 0 || /\.(xlsx|xls|docx|zip)$/i.test(file.name)){
+        setImportBusy(false);
         showFeedback("fileFeedback",
           "Esse formato (" + file.name.split(".").pop().toUpperCase() + ") eu não consigo ler. " +
-          "Abra o PDF da agenda do sistema, ou um arquivo CSV/TXT com uma pessoa por linha.", true);
+          "Use a opção 1 (PDF da agenda do sistema ou CSV/TXT), a 2 (foto/PDF digitalizado), " +
+          "a 3 (colar as linhas) ou a 4 (adicionar manualmente).", true);
         return;
       }
       var text = new TextDecoder("utf-8").decode(buf);
       if (looksBinary(text)){
         text = new TextDecoder("iso-8859-1").decode(buf);
       }
+      setImportBusy(false);
       if (looksBinary(text)){
         showFeedback("fileFeedback",
-          "Esse arquivo não é uma lista de pessoas em texto. Abra o PDF da agenda pelo botão acima — " +
-          "o aplicativo lê a tabela do PDF do jeito certo, sem transformar o arquivo em milhares de nomes.", true);
+          "Esse arquivo não é uma lista de pessoas em texto. Se for a agenda em PDF ou foto, use a opção 1 ou a 2 acima — " +
+          "o aplicativo lê do jeito certo, sem transformar o arquivo em milhares de nomes.", true);
         return;
       }
       var r = parseTextToPeople(text);
       prepareImport(r.people, {}, "arquivo " + file.name, r.skipped, "fileFeedback");
     };
     reader.readAsArrayBuffer(file);
+  }
+  $("fileInput").addEventListener("change", function(ev){
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    handleAgendaFile(file, "direct");
+  });
+  $("scanInput").addEventListener("change", function(ev){
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    handleAgendaFile(file, "scan");
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-open-input]"), function(btn){
+    btn.addEventListener("click", function(){
+      $(btn.getAttribute("data-open-input")).click();
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-goto-field]"), function(btn){
+    btn.addEventListener("click", function(){
+      var field = $(btn.getAttribute("data-goto-field"));
+      field.scrollIntoView({ behavior:"smooth", block:"center" });
+      setTimeout(function(){ field.focus({ preventScroll:true }); }, 450);
+    });
   });
 
   /* ---------------- adicionar manualmente / limpar ---------------- */
