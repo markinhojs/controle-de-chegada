@@ -1192,10 +1192,20 @@
       startedAt:String(rp.iniciadoEm || ""), finishedAt:"", order:Number(rp.ordem) || 0,
       whatsAt:"", confirmMsgAt:"", confirmReply:"" };
   }
+  function normalizeDia(v){
+    var t = String(v || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+    var d = new Date(t);
+    if (isNaN(d)) return t;
+    var m = String(d.getMonth()+1).padStart(2,"0"), dd = String(d.getDate()).padStart(2,"0");
+    return d.getFullYear() + "-" + m + "-" + dd;
+  }
   function pullDay(dia){
     if (!SYNC_URL || !dia) return Promise.resolve(null);
-    return fetch(SYNC_URL + "?action=list&dia=" + encodeURIComponent(dia))
-      .then(function(r){ return r.json(); }).catch(function(){ return null; });
+    return fetch(SYNC_URL + "?action=list")
+      .then(function(r){ return r.json(); })
+      .then(function(j){ if (j && j.ok) j.pacientes = (j.pacientes||[]).filter(function(x){ return normalizeDia(x.dia) === dia; }); return j; })
+      .catch(function(){ return null; });
   }
   function mergeRemote(dia, remote){
     if (!remote || !remote.ok || !Array.isArray(remote.pacientes) || !remote.pacientes.length) return false;
@@ -1234,7 +1244,7 @@
       return;
     }
     var byDay = {};
-    (data.pacientes || []).forEach(function(p){ (byDay[p.dia] = byDay[p.dia] || []).push(p); });
+    (data.pacientes || []).forEach(function(p){ var d = normalizeDia(p.dia); (byDay[d] = byDay[d] || []).push(p); });
     var days = Object.keys(byDay).sort();
     $("monitorStatus").textContent = "Atualizado às " + nowTime() + " · " + days.length + " dia(s) com lista.";
     if (!days.length){
