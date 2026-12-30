@@ -221,10 +221,51 @@
     transition:opacity .25s,transform .25s;z-index:50;max-width:92vw;text-align:center;box-shadow:var(--shadow)}
   .toast.show{opacity:1;transform:translate(-50%,0)}
   @media (prefers-reduced-motion: reduce){.toast{transition:none}}
+  
+  /* ---------- entrada Operação / Painel + monitoramento ---------- */
+  .entry{position:fixed;inset:0;z-index:80;background:linear-gradient(160deg,var(--navy2),var(--navy) 55%,#060f20);
+    display:flex;align-items:center;justify-content:center;padding:18px}
+  .entry[hidden]{display:none}
+  .entry-box{max-width:620px;width:100%;text-align:center;color:#f5e7bd}
+  .entry-box h2{color:#fff;font-size:1.7rem;margin:0 0 8px}
+  .entry-box p{color:#c7d3e8;line-height:1.5;margin:0 0 20px}
+  .entry-grid{display:grid;gap:14px}
+  @media(min-width:640px){.entry-grid{grid-template-columns:1fr 1fr}}
+  .entry-btn{min-height:150px;border-radius:20px;border:2px solid var(--gold);padding:22px;text-align:left;
+    background:rgba(255,255,255,.08);color:#fff;box-shadow:var(--shadow);transform:perspective(700px) rotateX(2deg)}
+  .entry-btn b{display:block;font-size:1.35rem;color:var(--gold-bright);margin-bottom:8px}
+  .entry-btn span{line-height:1.45;color:#e8d9a8}
+  .mode-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:14px 0}
+  .monitor{display:none}
+  body.mode-painel .monitor{display:block}
+  body.mode-painel .tabs,body.mode-painel section.panel,body.mode-painel #resumeBanner,body.mode-painel #stats{display:none!important}
+  .day-grid{display:grid;gap:14px}
+  @media(min-width:760px){.day-grid{grid-template-columns:1fr 1fr}}
+  .day-card{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--gold);
+    border-radius:20px;padding:18px;box-shadow:var(--shadow);transform:perspective(800px) rotateX(1.5deg)}
+  .day-card h3{margin:0 0 4px;font-size:1.2rem}
+  .donut{width:128px;height:128px;border-radius:50%;margin:12px auto;display:flex;align-items:center;justify-content:center;
+    box-shadow:inset 0 0 0 18px var(--surface),var(--shadow);font-weight:900;text-align:center}
+  .monitor-counts{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
+  .monitor-counts div{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:10px;font-weight:700}
+  .monitor-list{list-style:none;margin:8px 0 0;padding:0}
+  .monitor-list li{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-top:1px solid var(--line)}
+  .sync-note{color:var(--muted);line-height:1.45}
   @media print{.tabs,.p-actions,.row-actions,.filters{display:none!important}body{background:#fff}}
 </style>
 </head>
 <body>
+
+<div class="entry" id="entryScreen" role="dialog" aria-label="Escolher acesso">
+  <div class="entry-box">
+    <h2>SECOSE — Controle de Chegada</h2>
+    <p>Escolha como você vai entrar. Sem código por enquanto.</p>
+    <div class="entry-grid">
+      <button class="entry-btn" id="enterOperation" type="button"><b>Operação</b><span>Alimentar a lista e marcar os atendimentos, do mesmo jeito de sempre.</span></button>
+      <button class="entry-btn" id="enterPanel" type="button"><b>Painel de monitoramento</b><span>Só acompanhar, separado por dia: aguardando, em atendimento, atendidos e faltaram.</span></button>
+    </div>
+  </div>
+</div>
 <div class="wrap">
 
   <header class="band">
@@ -236,7 +277,7 @@
         <p class="brand-full">Serviço Especializado em Ecocardiografia de Sergipe</p>
         <h1>Controle de Chegada</h1>
         <p class="sub">Um dia antes, peça a confirmação de comparecimento pelo WhatsApp. No dia, chame a pessoa pelo nome; quando ela entrar na sala, confirme que está em atendimento. Ao terminar, encerre o atendimento — no fim do expediente o relatório mostra quem foi atendido e quem precisa remarcar.</p>
-        <span class="saved-pill" id="savedPill"><span class="dot" aria-hidden="true"></span><span id="savedText">Salvamento automático neste aparelho: pode fechar e voltar que a lista continua aqui.</span></span>
+        <span class="saved-pill" id="savedPill"><span class="dot" aria-hidden="true"></span><span id="savedText">Salvamento automático: pode fechar e voltar que a lista continua aqui e sincroniza com o painel.</span></span>
       </div>
     </div>
     <div class="band-grid">
@@ -252,6 +293,19 @@
     </div>
   </header>
 
+
+  <div class="mode-bar">
+    <strong id="modeLabel">Operação</strong>
+    <button class="btn small" id="switchMode" type="button">Trocar de acesso</button>
+  </div>
+  <section class="monitor" id="monitor" aria-live="polite">
+    <div class="card">
+      <h2>Painel de monitoramento</h2>
+      <p class="hint">Somente leitura. Atualiza sozinho a cada 15 segundos. Sem telefone e sem cartão SUS completo.</p>
+      <p class="sync-note" id="monitorStatus">Carregando…</p>
+      <div class="day-grid" id="monitorDays"></div>
+    </div>
+  </section>
   <div class="stats" id="stats" aria-live="polite"></div>
 
   <div class="resume" id="resumeBanner" hidden>
@@ -1095,7 +1149,146 @@
     return lines.join("\n");
   }
 
-  function renderAll(){ renderDoctor(); renderStats(); renderList(); renderConfirm(); renderReport(); saveState(); }
+
+  /* ---------------- sincronização Operação x Painel ----------------
+     Cole aqui a URL /exec do Apps Script depois de implantar.
+     Enquanto estiver vazia, a Operação segue salvando neste aparelho
+     e o Painel avisa que a sincronização ainda não foi ligada. */
+  var SYNC_URL = "https://script.google.com/macros/s/AKfycbyvznMgjuBnEIqZX9agpeV8JkAiqne848KMTV3Ffe5Ftm5k27i0dJPsiUBv9oHLu8mi/exec";
+  var appMode = "operacao";
+  var patientsDate = "";
+  var applyingRemote = false;
+  var syncTimer = null, monitorTimer = null;
+
+  function syncPayload(){
+    return {
+      action:"syncDay", dia:patientsDate,
+      pacientes:patients.map(function(p){
+        return { id:patientsDate + "-" + p.id, nome:p.name, horario:p.scheduled || "",
+          status:p.status, fimSus:digits(p.sus).slice(-4), ordem:p.order || 0,
+          iniciadoEm:p.startedAt || "" };
+      })
+    };
+  }
+  function queueSync(){
+    if (!SYNC_URL || appMode !== "operacao" || applyingRemote) return;
+    if (!patientsDate || dateInput.value !== patientsDate) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function(){
+      fetch(SYNC_URL, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"},
+        body:JSON.stringify(syncPayload()) })
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          if (j && j.ok) $("savedText").textContent =
+            "Sincronizado com o painel às " + nowTime() + " — a supervisora já consegue acompanhar.";
+        }).catch(function(){ /* segue salvo neste aparelho; tenta de novo na próxima marcação */ });
+    }, 600);
+  }
+  function remoteToLocal(rp){
+    var rawId = String(rp.id || "");
+    var num = parseInt(rawId.split("-").pop(), 10);
+    return { id:(num > 0 ? num : nextId++), name:String(rp.nome || ""), sus:String(rp.fimSus || ""),
+      phone:"", origin:"", scheduled:String(rp.horario || ""), status:rp.status || "aguardando",
+      startedAt:String(rp.iniciadoEm || ""), finishedAt:"", order:Number(rp.ordem) || 0,
+      whatsAt:"", confirmMsgAt:"", confirmReply:"" };
+  }
+  function pullDay(dia){
+    if (!SYNC_URL || !dia) return Promise.resolve(null);
+    return fetch(SYNC_URL + "?action=list&dia=" + encodeURIComponent(dia))
+      .then(function(r){ return r.json(); }).catch(function(){ return null; });
+  }
+  function mergeRemote(dia, remote){
+    if (!remote || !remote.ok || !Array.isArray(remote.pacientes) || !remote.pacientes.length) return false;
+    applyingRemote = true;
+    if (!patients.length || patientsDate !== dia){
+      patients = remote.pacientes.map(remoteToLocal);
+    } else {
+      var byKey = {};
+      patients.forEach(function(p){ byKey[normalize(p.name) + "|" + digits(p.sus).slice(-4)] = p; });
+      remote.pacientes.forEach(function(rp){
+        var key = normalize(rp.nome) + "|" + String(rp.fimSus || "");
+        var local = byKey[key];
+        if (local){ local.status = rp.status; local.order = Number(rp.ordem) || local.order;
+          if (rp.iniciadoEm) local.startedAt = rp.iniciadoEm; }
+        else patients.push(remoteToLocal(rp));
+      });
+    }
+    patientsDate = dia;
+    nextId = patients.reduce(function(m,p){ return Math.max(m,p.id); }, 0) + 1;
+    renumber(); renderAll();
+    applyingRemote = false;
+    return true;
+  }
+  function statusLabel(st){
+    return {aguardando:"Aguardando",atendimento:"Em atendimento",atendido:"Atendido",faltou:"Faltou"}[st] || st;
+  }
+  function renderMonitor(data){
+    var box = $("monitorDays");
+    if (!SYNC_URL){
+      $("monitorStatus").textContent = "Sincronização ainda não ligada neste link. Assim que ligar, os dias alimentados na Operação aparecem aqui.";
+      box.innerHTML = '<div class="empty"><strong>Painel vazio por enquanto</strong>Ele fica vazio até a lista ser alimentada na Operação.</div>';
+      return;
+    }
+    if (!data || !data.ok){
+      $("monitorStatus").textContent = "Não consegui atualizar agora. Vou tentar de novo em 15 segundos.";
+      return;
+    }
+    var byDay = {};
+    (data.pacientes || []).forEach(function(p){ (byDay[p.dia] = byDay[p.dia] || []).push(p); });
+    var days = Object.keys(byDay).sort();
+    $("monitorStatus").textContent = "Atualizado às " + nowTime() + " · " + days.length + " dia(s) com lista.";
+    if (!days.length){
+      box.innerHTML = '<div class="empty"><strong>Painel vazio por enquanto</strong>Ele fica vazio até a lista ser alimentada na Operação.</div>';
+      return;
+    }
+    box.innerHTML = days.map(function(dia){
+      var list = byDay[dia].slice().sort(function(a,b){
+        return String(a.horario||"99:99").localeCompare(String(b.horario||"99:99")) ||
+               String(a.nome).localeCompare(String(b.nome));
+      });
+      var c = {aguardando:0,atendimento:0,atendido:0,faltou:0};
+      list.forEach(function(p){ if (c[p.status] !== undefined) c[p.status]++; });
+      var total = list.length || 1;
+      var a1 = c.atendido/total*360, a2 = a1 + c.atendimento/total*360,
+          a3 = a2 + c.aguardando/total*360;
+      var parts = dia.split("-");
+      var title = parts[2] + "/" + parts[1] + "/" + parts[0];
+      return '<article class="day-card"><h3>' + esc(title) + '</h3>' +
+        '<div class="sync-note">' + list.length + ' agendado(s) no dia</div>' +
+        '<div class="donut" style="background:conic-gradient(var(--green) 0 ' + a1 + 'deg,var(--gold) ' + a1 + 'deg ' + a2 + 'deg,var(--amber) ' + a2 + 'deg ' + a3 + 'deg,var(--red) ' + a3 + 'deg 360deg)">' +
+        '<span>' + c.atendido + '/' + list.length + '<br><small>atendidos</small></span></div>' +
+        '<div class="monitor-counts">' +
+        '<div>⏳ Aguardando: ' + c.aguardando + '</div><div>🩺 Em atendimento: ' + c.atendimento + '</div>' +
+        '<div>✅ Atendidos: ' + c.atendido + '</div><div>❌ Faltaram: ' + c.faltou + '</div></div>' +
+        '<ul class="monitor-list">' + list.map(function(p){
+          return '<li><span><b>' + (p.ordem ? esc(p.ordem) + 'º · ' : '') + esc(p.nome) + '</b>' +
+            (p.fimSus ? '<br><small>Cartão SUS ••• ' + esc(p.fimSus) + '</small>' : '') + '</span>' +
+            '<span>' + esc(p.horario || '') + '<br><small>' + esc(statusLabel(p.status)) + '</small></span></li>';
+        }).join("") + '</ul></article>';
+    }).join("");
+  }
+  function refreshMonitor(){
+    if (!SYNC_URL){ renderMonitor(null); return; }
+    fetch(SYNC_URL + "?action=list").then(function(r){ return r.json(); })
+      .then(renderMonitor).catch(function(){ renderMonitor(null); });
+  }
+  function setMode(mode){
+    appMode = mode;
+    document.body.classList.toggle("mode-painel", mode === "painel");
+    $("modeLabel").textContent = mode === "painel" ? "Painel de monitoramento (somente leitura)" : "Operação";
+    $("entryScreen").hidden = true;
+    clearInterval(monitorTimer);
+    if (mode === "painel"){ refreshMonitor(); monitorTimer = setInterval(refreshMonitor, 15000); }
+    else if (SYNC_URL){
+      pullDay(dateInput.value).then(function(j){ mergeRemote(dateInput.value, j); });
+    }
+    window.scrollTo({top:0});
+  }
+  $("enterOperation").addEventListener("click", function(){ setMode("operacao"); });
+  $("enterPanel").addEventListener("click", function(){ setMode("painel"); });
+  $("switchMode").addEventListener("click", function(){ $("entryScreen").hidden = false; });
+
+  function renderAll(){ renderDoctor(); renderStats(); renderList(); renderConfirm(); renderReport(); saveState(); queueSync(); }
 
   /* ---------------- ações na lista ---------------- */
   function findPatient(id){
@@ -2228,6 +2421,7 @@
       });
     });
     if (imp.meta.date) dateInput.value = imp.meta.date;
+    patientsDate = dateInput.value;
     if ((imp.meta.procedure || imp.meta.place) && !$("placeInput").value.trim()){
       $("placeInput").value = [imp.meta.procedure, imp.meta.place].filter(Boolean).join(" — ");
       $("confirmPlace").value = $("placeInput").value;
@@ -2439,6 +2633,7 @@
       origin:$("fOrigin").value.trim(), scheduled:$("fTime").value,
       status:"aguardando", startedAt:"", finishedAt:"", order:0, whatsAt:"", confirmMsgAt:"", confirmReply:""
     });
+    patientsDate = dateInput.value;
     ev.target.reset();
     $("fName").focus();
     toast(firstName(name) + " adicionado(a) à lista.");
@@ -2565,8 +2760,12 @@
   function closeFinalizeModal(){ $("finalizeModal").hidden = true; }
   function doFinalize(downloadFirst){
     if (downloadFirst) downloadCsv();
+    if (SYNC_URL && patientsDate){
+      fetch(SYNC_URL, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"},
+        body:JSON.stringify({action:"clearDay", dia:patientsDate}) }).catch(function(){});
+    }
     var next = nextSessionDate();
-    patients = []; attendanceSeq = 0; shownSus = {}; confirmQueue = null;
+    patients = []; patientsDate = ""; attendanceSeq = 0; shownSus = {}; confirmQueue = null;
     pendingImport = null; renderPreview();
     restoreInfo = null; finalizePromptShown = false;
     $("resumeBanner").hidden = true;
@@ -2690,9 +2889,16 @@
     var btn = ev.target.closest("[data-tab]");
     if (btn) switchTab(btn.getAttribute("data-tab"));
   });
-  dateInput.addEventListener("change", function(){ renderAll(); renderScale(); });
+  dateInput.addEventListener("change", function(){
+    renderAll(); renderScale();
+    if (appMode === "operacao" && SYNC_URL && dateInput.value !== patientsDate){
+      var dia = dateInput.value;
+      pullDay(dia).then(function(j){ if (dateInput.value === dia) mergeRemote(dia, j); });
+    }
+  });
 
   loadState();
+  if (patients.length) patientsDate = dateInput.value;
   renderScale();
   renderAll();
   switchTab(activeTab);
